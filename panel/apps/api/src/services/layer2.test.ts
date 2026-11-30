@@ -78,8 +78,8 @@ describe("Bidirectional Primary / Layer 2 architecture", () => {
       ).run(encRemote);
 
       const res = runForwardMigrations(db, dbFile, MIGRATIONS);
-      expect(res.appliedVersions).toEqual([3]);
-      expect(res.backupPath).toBe(`${dbFile}.pre-v3.bak`);
+      expect(res.appliedVersions).toContain(3);
+      expect(res.backupPath).toBe(`${dbFile}.pre-v${Math.max(...res.appliedVersions)}.bak`);
       expect(existsSync(res.backupPath!)).toBe(true);
 
       const localRow = db

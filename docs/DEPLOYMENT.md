@@ -254,8 +254,31 @@ Tusk keeps **Tusk Local** as the Primary (`Layer 1`) database by default, while 
 3. **Failback → Tusk Primary (`Kembalikan Tusk Primary`):** Reverse-streams the latest data `External → Local` (`--no-owner --role=<local_user>`), resumes local role logins, and switches `primary_tier = local`.
 4. **One-Off Migration (`Instances → Scale-Out / Migrasi`):** Opens a streaming `pg_dump | pg_restore` wizard directly into a dedicated PostgreSQL server.
 
-### Cloudflare Hyperdrive & Workers Integration
-When connecting **Cloudflare Workers** to Tusk on a VPS (especially behind provider SYN/anti-DDoS rate limits on ports `5432`/`6432`), use **Cloudflare Hyperdrive** instead of opening raw TCP+TLS connections from every cold Worker isolate:
+### Cloudflare Workers & Edge Integration (HTTPS `:443` or Hyperdrive)
+
+#### Option 1 — Tusk HTTP SQL Gateway (`HTTPS :443`, Zero Hyperdrive Needed)
+Query Tusk directly from Cloudflare Workers over standard `fetch()` on HTTPS port `443` (bypassing `workerd` `STARTTLS` limits and non-HTTP port `6432` SYN firewalls):
+
+1. Open **Databases → Connections → HTTPS (:443)** and click **Generate** to mint a per-database Bearer token (`tsk_...`).
+2. Store `TUSK_SQL_URL` (`https://panel.example.com/api/sql`) and `TUSK_SQL_TOKEN` as Worker secrets, then query via `fetch()` or `drizzle-orm/pg-proxy`:
+   ```ts
+   const res = await fetch(env.TUSK_SQL_URL, {
+     method: "POST",
+     headers: {
+       "Content-Type": "application/json",
+       Authorization: `Bearer ${env.TUSK_SQL_TOKEN}`,
+     },
+     body: JSON.stringify({
+       query: "SELECT id, name FROM orders WHERE status = $1 LIMIT $2",
+       params: ["paid", 20],
+     }),
+   });
+   const { rows } = await res.json();
+   ```
+   *(For atomic transactions, `POST` to `/api/sql/batch` with `{ queries: [...] }`; for `drizzle-orm/pg-proxy`, pass `mode: "rows"`).*
+
+#### Option 2 — Cloudflare Hyperdrive (`TCP :6432`)
+When connecting **Cloudflare Workers** to Tusk over raw Postgres wire protocol (especially behind provider SYN/anti-DDoS rate limits on ports `5432`/`6432`), use **Cloudflare Hyperdrive**:
 
 1. **Issue a CA-trusted TLS cert on the VPS** (recommended for end-to-end verified TLS with `sslmode=verify-full`):
    ```bash

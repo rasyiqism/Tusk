@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { ref, watch } from "vue";
+import { computed, ref, watch } from "vue";
+import { api } from "../lib/api";
 import { useToast } from "./useToast";
 import AppIcon from "./AppIcon.vue";
 import BottomSheet from "./BottomSheet.vue";
@@ -7,6 +8,7 @@ import BottomSheet from "./BottomSheet.vue";
 const props = defineProps<{
   modelValue: boolean;
   creds: {
+    instanceId?: string;
     dbName: string;
     password: string;
     primaryTier?: "local" | "external";
@@ -18,6 +20,11 @@ const props = defineProps<{
       lastSyncAt: string | null;
       lastSyncStatus: string | null;
     } | null;
+    httpSql?: {
+      endpoint: string;
+      configured: boolean;
+      token: string | null;
+    } | null;
     connectionStrings: { internal: string; transaction: string; session: string; direct: string };
   } | null;
 }>();
@@ -27,26 +34,56 @@ const emit = defineEmits<{
 }>();
 
 const toast = useToast();
-const activeTab = ref<"transaction" | "direct" | "internal">("transaction");
+const activeTab = ref<"transaction" | "direct" | "internal" | "https">("transaction");
 const copied = ref(false);
 const showPass = ref(false);
+const rotatingToken = ref(false);
+const localToken = ref<string | null>(null);
+
+const effectiveHttpToken = computed(() => localToken.value ?? props.creds?.httpSql?.token ?? null);
+const httpEndpoint = computed(() => {
+  const path = props.creds?.httpSql?.endpoint || "/api/sql";
+  return typeof window !== "undefined" ? `${window.location.origin}${path}` : path;
+});
 
 watch(
   () => props.modelValue,
   (open) => {
-    if (!open) showPass.value = false;
+    if (!open) {
+      showPass.value = false;
+      localToken.value = null;
+    }
   }
 );
 
 async function copyEnv() {
   if (!props.creds) return;
-  const text = `DATABASE_URL="${props.creds.connectionStrings[activeTab.value]}"`;
+  const text =
+    activeTab.value === "https"
+      ? `TUSK_SQL_URL="${httpEndpoint.value}"\nTUSK_SQL_TOKEN="${effectiveHttpToken.value || "<GENERATE_TOKEN>"}"`
+      : `DATABASE_URL="${props.creds.connectionStrings[activeTab.value]}"`;
   await navigator.clipboard.writeText(text);
   copied.value = true;
   toast.success("Copied to clipboard");
   setTimeout(() => {
     copied.value = false;
   }, 2000);
+}
+
+async function generateOrRotateToken() {
+  if (!props.creds?.instanceId || rotatingToken.value) return;
+  rotatingToken.value = true;
+  try {
+    const res = await api.api.instances({ id: props.creds.instanceId })["sql-token"].post();
+    if (res.data && "token" in res.data && typeof res.data.token === "string") {
+      localToken.value = res.data.token;
+      toast.success("HTTPS SQL token generated");
+    } else {
+      toast.error("Failed to generate token");
+    }
+  } finally {
+    rotatingToken.value = false;
+  }
 }
 </script>
 
@@ -78,7 +115,7 @@ async function copyEnv() {
       <div class="flex items-center justify-between gap-2">
         <div class="flex min-w-0 items-center gap-1 overflow-x-auto snap-x text-xs">
           <button
-            v-for="tab in (['transaction', 'direct', 'internal'] as const)"
+            v-for="tab in (['transaction', 'direct', 'internal', 'https'] as const)"
             :key="tab"
             @click="activeTab = tab"
             :class="
@@ -88,7 +125,15 @@ async function copyEnv() {
             "
             class="shrink-0 snap-start whitespace-nowrap rounded-lg px-2.5 py-1.5 transition active:scale-[0.98]"
           >
-            {{ tab === "transaction" ? "Pool (:6432)" : tab === "direct" ? "Direct (:5432)" : "Docker" }}
+            {{
+              tab === "transaction"
+                ? "Pool (:6432)"
+                : tab === "direct"
+                  ? "Direct (:5432)"
+                  : tab === "internal"
+                    ? "Docker"
+                    : "HTTPS (:443)"
+            }}
           </button>
         </div>
         <button
@@ -100,7 +145,23 @@ async function copyEnv() {
         </button>
       </div>
 
-      <div class="space-y-1.5">
+      <div v-if="activeTab === 'https'" class="space-y-2.5">
+        <div class="flex items-center justify-between gap-2 text-[11px] text-neutral-600">
+          <span>Serverless HTTP SQL Gateway for Cloudflare Workers &amp; Edge (no STARTTLS or Hyperdrive needed).</span>
+          <button
+            v-if="creds.instanceId"
+            @click="generateOrRotateToken"
+            :disabled="rotatingToken"
+            class="shrink-0 rounded-md border border-neutral-200 bg-white px-2.5 py-1 text-[11px] font-semibold text-neutral-800 transition hover:bg-neutral-100 active:scale-95 disabled:opacity-50"
+          >
+            {{ rotatingToken ? "Working..." : effectiveHttpToken ? "Rotate" : "Generate" }}
+          </button>
+        </div>
+        <pre class="overflow-x-auto rounded-lg border border-neutral-200 bg-neutral-50 p-3.5 font-mono text-xs text-emerald-700 break-all select-all">POST {{ httpEndpoint }}
+Authorization: Bearer {{ effectiveHttpToken ? (showPass ? effectiveHttpToken : "tsk_••••••••••••••••••••") : "<click Generate>" }}</pre>
+      </div>
+
+      <div v-else class="space-y-1.5">
         <div class="text-[11px] text-neutral-600">
           <span v-if="activeTab === 'transaction'">Recommended for web apps &amp; serverless functions via PgBouncer.</span>
           <span v-else-if="activeTab === 'direct'">Use for schema migrations (Drizzle, Prisma), DDL, and direct PostgreSQL sessions.</span>

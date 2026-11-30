@@ -99,9 +99,37 @@ Bidirectionally switches the active Primary role between `local` and `external` 
 * **Response `200`:** `{ "ok": true, "jobId": "<uuid>" }`
 
 ### `GET /api/instances/:id/connections`
-Decrypts and returns the active Primary credentials, connection strings, and Layer 2 standby metadata.
-* **Response `200`:** `{ "password": "...", "decryptError": false, "primaryTier": "local", "isRemote": false, "standby": { "configured": true, "tier": "external", "target": "ep-xxx:5432/neondb", "label": "neon", "lastSyncAt": "...", "lastSyncStatus": "success" }, "connectionStrings": { ... } }`
+Decrypts and returns the active Primary credentials, connection strings, Layer 2 standby metadata, and HTTP SQL Gateway metadata (`httpSql: { endpoint: "/api/sql", configured, token }`).
+* **Response `200`:** `{ "password": "...", "decryptError": false, "primaryTier": "local", "isRemote": false, "standby": { "configured": true, "tier": "external", "target": "ep-xxx:5432/neondb", "label": "neon", "lastSyncAt": "...", "lastSyncStatus": "success" }, "httpSql": { "endpoint": "/api/sql", "configured": true, "token": "tsk_..." }, "connectionStrings": { ... } }`
   *(If `MASTER_KEY` changed since provisioning, `password` is `"<KEY_MISMATCH_RESET_REQUIRED>"` with `decryptError: true` rather than throwing 500.)*
+
+### `POST /api/instances/:id/sql-token` & `DELETE /api/instances/:id/sql-token`
+* `POST`: Generates or rotates the per-instance Bearer token (`tsk_...`) for the HTTPS SQL Gateway (`/api/sql`), storing its SHA-256 hash + AES-256-GCM copy and evicting stale pools.
+* `DELETE`: Revokes the instance's HTTP SQL token immediately.
+
+---
+
+## 2b. HTTP SQL Gateway (`/api/sql`) — Serverless / Cloudflare Workers
+
+Execute parameterized PostgreSQL queries over HTTPS port `443` without TCP sockets, `STARTTLS`, or Hyperdrive. Authenticated exclusively via `Authorization: Bearer tsk_...` (scoped to that single database's non-superuser role).
+
+### `POST /api/sql`
+* **Headers:** `Authorization: Bearer tsk_...`, `Content-Type: application/json`
+* **Body:**
+  ```json
+  {
+    "query": "SELECT id, name FROM orders WHERE status = $1 LIMIT $2",
+    "params": ["paid", 20],
+    "mode": "objects"
+  }
+  ```
+  *(Use `"mode": "rows"` to receive arrays of values for `drizzle-orm/pg-proxy`.)*
+* **Response `200`:** `{ "rows": [...], "fields": [{ "name": "id", "dataTypeID": 23 }], "rowCount": 1 }`
+
+### `POST /api/sql/batch`
+Runs up to 50 parameterized statements atomically inside a single PostgreSQL transaction (`BEGIN ... COMMIT`):
+* **Body:** `{ "queries": [{ "query": "...", "params": [...] }], "mode": "objects" | "rows" }`
+* **Response `200`:** `{ "results": [{ "rows": [...], "fields": [...], "rowCount": 1 }] }`
 
 ### `POST /api/instances/:id/reset-password`
 Generates a new random 20-byte URL-safe password, executes `ALTER ROLE ... WITH PASSWORD`, and re-encrypts it in SQLite.

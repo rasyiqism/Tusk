@@ -127,6 +127,18 @@ export const MIGRATIONS: SqliteMigration[] = [
       `);
     },
   },
+  {
+    version: 4,
+    name: "http_sql_gateway_v2_5",
+    up: (db) => {
+      addColumnIfMissing(db, "instances", "sql_token_hash", "TEXT");
+      addColumnIfMissing(db, "instances", "sql_token_enc", "TEXT");
+      db.exec(`
+        CREATE INDEX IF NOT EXISTS idx_instances_sql_token_hash
+        ON instances(sql_token_hash)
+      `);
+    },
+  },
 ];
 
 /**
@@ -250,6 +262,8 @@ export interface InstanceRow {
   layer2_last_sync_at: string | null;
   layer2_last_sync_status: string | null;
   layer2_last_error: string | null;
+  sql_token_hash?: string | null;
+  sql_token_enc?: string | null;
   status: "active" | "paused" | "deleted";
   deleted_at: string | null;
   created_at: string;

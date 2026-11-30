@@ -59,11 +59,12 @@ From `MASTER_KEY` (startup fails fast in `NODE_ENV=production` if `< 16` charact
 * `AES_KEY` (`salt: "pg-panel-aes-v1"`) $\rightarrow$ `AES-256-GCM` encryption (`iv.tag.ciphertext` hex) for database role passwords (`encrypted_password`) and promoted remote Postgres admin URLs (`remote_admin_url_enc`).
 * `SESSION_SECRET` (`salt: "pg-panel-session-v1"`) $\rightarrow$ `HMAC-SHA256` signed session tokens (`exp.nonce.sig`), verified with `timingSafeEqual`.
 
-### Authentication & CSRF (`panel/apps/api/src/routes/auth.ts`, `index.ts`)
+### Authentication, HTTP SQL & CSRF (`panel/apps/api/src/routes/auth.ts`, `sql.ts`, `index.ts`)
 * **Fail-Closed Auth:** Unauthenticated requests return `401` unless both `NODE_ENV !== "production"` and `REQUIRE_AUTH !== "true"` and no admin hash is set.
 * **Login Brute-Force Limiter:** Tracks failed attempts per resolved client IP (`resolveClientIp` trusts `X-Forwarded-For` / `X-Real-IP` only when the underlying socket IP is private/loopback — preventing IP header spoofing), returning `429` after 5 failures within a 15-minute window.
 * **Server-Side Revocation:** `POST /api/auth/logout` stores `SHA-256(token)` with its expiry timestamp in SQLite `revoked_tokens`, invalidating stolen/logged-out cookies immediately.
-* **CSRF Validation:** All mutating `/api/*` requests (`POST`, `PUT`, `PATCH`, `DELETE`) verify `Sec-Fetch-Site` and `Origin` against `Host` / `X-Forwarded-Host` (or explicit `CORS_ORIGIN`).
+* **CSRF Validation:** All mutating `/api/*` requests (`POST`, `PUT`, `PATCH`, `DELETE`) verify `Sec-Fetch-Site` and `Origin` against `Host` / `X-Forwarded-Host` (or explicit `CORS_ORIGIN`), except `/api/sql` and `/api/sql/batch` when authenticated explicitly via `Authorization: Bearer tsk_...` (no ambient cookies).
+* **HTTP SQL Gateway Isolation (`services/sqlGateway.ts`):** Resolves `SHA-256(token)` with `timingSafeEqual` against active instances (`status = 'active'`) and connects as that database's dedicated least-privilege `db_username` role (`NOSUPERUSER`, `CONNECTION LIMIT`, `statement_timeout`), keeping per-instance pools bounded (`max: 5`) and evicting them on password reset, pause, or token rotation/revocation.
 
 ### Anti-SSRF (`panel/apps/api/src/lib/safeOutboundUrl.ts`)
 Outbound URLs for `ntfy`, webhooks, SMTP hosts, and scale-out migration targets resolve DNS via `dns/promises.lookup` and reject non-HTTP(S) schemes (for webhooks) as well as loopback, link-local (`169.254.169.254` cloud metadata), and RFC1918 private IPs unless `ALLOW_INTERNAL_URLS=true`.

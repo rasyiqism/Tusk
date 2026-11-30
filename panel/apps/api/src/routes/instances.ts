@@ -32,6 +32,7 @@ import {
   startLayer2SyncJobAsync,
   switchPrimaryTierJobAsync,
 } from "../services/layer2";
+import { evictSqlPool, generateSqlToken, hashSqlToken } from "../services/sqlGateway";
 import {
   checkPgTargetHealth,
   preflightMigration,
@@ -47,12 +48,24 @@ function serializeInstance(row: InstanceRow) {
     encrypted_password: undefined,
     remote_admin_url_enc: undefined,
     external_url_enc: undefined,
+    sql_token_hash: undefined,
+    sql_token_enc: undefined,
     has_saved_password: Boolean(row.encrypted_password),
+    has_sql_token: Boolean(row.sql_token_hash),
     primary_tier: (extPrimary ? "external" : "local") as "local" | "external",
     is_remote: extPrimary,
     has_layer2: Boolean(row.external_url_enc || row.remote_admin_url_enc),
     layer2_target: extTarget,
   };
+}
+
+function decryptSqlTokenOrNull(row: InstanceRow): string | null {
+  if (!row.sql_token_enc) return null;
+  try {
+    return decryptSecret(row.sql_token_enc);
+  } catch {
+    return null;
+  }
 }
 
 function assertInstanceUniqueInSqlite(name: string, dbName: string, username: string) {
@@ -288,6 +301,11 @@ export const instanceRoutes = new Elysia({ prefix: "/instances" })
         decryptError = true;
       }
     }
+    const httpSql = {
+      endpoint: "/api/sql",
+      configured: Boolean(row.sql_token_hash),
+      token: decryptSqlTokenOrNull(row),
+    };
     try {
       return {
         password,
@@ -304,6 +322,7 @@ export const instanceRoutes = new Elysia({ prefix: "/instances" })
           lastSyncAt: row.layer2_last_sync_at,
           lastSyncStatus: row.layer2_last_sync_status,
         },
+        httpSql,
         connectionStrings: buildInstanceConnectionStrings(row, password),
       };
     } catch {
@@ -313,9 +332,43 @@ export const instanceRoutes = new Elysia({ prefix: "/instances" })
         primaryTier: "local" as const,
         isRemote: false,
         standby: null,
+        httpSql,
         connectionStrings: buildConnectionStrings(row.db_name, row.db_username, password),
       };
     }
+  })
+  .post("/:id/sql-token", async ({ params, set }) => {
+    const row = sqlite
+      .prepare("SELECT * FROM instances WHERE id = ? AND status != 'deleted'")
+      .get(params.id) as InstanceRow | undefined;
+    if (!row) {
+      set.status = 404;
+      return { error: "Instance not found" };
+    }
+    const token = generateSqlToken();
+    const tokenHash = hashSqlToken(token);
+    const tokenEnc = encryptSecret(token);
+    sqlite
+      .prepare("UPDATE instances SET sql_token_hash = ?, sql_token_enc = ? WHERE id = ?")
+      .run(tokenHash, tokenEnc, row.id);
+    await evictSqlPool(row.id);
+    logAudit("sql_token_rotate", { db_name: row.db_name }, row.id);
+    return { ok: true, token, endpoint: "/api/sql" };
+  })
+  .delete("/:id/sql-token", async ({ params, set }) => {
+    const row = sqlite
+      .prepare("SELECT * FROM instances WHERE id = ? AND status != 'deleted'")
+      .get(params.id) as InstanceRow | undefined;
+    if (!row) {
+      set.status = 404;
+      return { error: "Instance not found" };
+    }
+    sqlite
+      .prepare("UPDATE instances SET sql_token_hash = NULL, sql_token_enc = NULL WHERE id = ?")
+      .run(row.id);
+    await evictSqlPool(row.id);
+    logAudit("sql_token_revoke", { db_name: row.db_name }, row.id);
+    return { ok: true };
   })
   .get("/:id/tables", async ({ params, set }) => {
     const row = sqlite
@@ -390,6 +443,7 @@ export const instanceRoutes = new Elysia({ prefix: "/instances" })
     sqlite
       .prepare("UPDATE instances SET encrypted_password = ? WHERE id = ?")
       .run(encryptSecret(newPassword), row.id);
+    await evictSqlPool(row.id);
 
     logAudit("reset_pw", { db_username: row.db_username }, row.id);
 
@@ -408,6 +462,7 @@ export const instanceRoutes = new Elysia({ prefix: "/instances" })
     }
     await pauseSharedDatabase(row.db_name, row.db_username);
     sqlite.prepare("UPDATE instances SET status = 'paused' WHERE id = ?").run(row.id);
+    await evictSqlPool(row.id);
     logAudit("pause", { db_name: row.db_name }, row.id);
     return { ok: true, status: "paused" };
   })

@@ -10,6 +10,8 @@ import { instanceRoutes } from "./routes/instances";
 import { monitorRoutes } from "./routes/monitor";
 import { backupRoutes } from "./routes/backups";
 import { settingsRoutes } from "./routes/settings";
+import { sqlRoutes } from "./routes/sql";
+import { closeAllSqlPools } from "./services/sqlGateway";
 import {
   beginShutdownAndDrain,
   cleanupExpiredBackups,
@@ -37,6 +39,15 @@ const api = new Elysia({ prefix: "/api" })
   .onBeforeHandle(({ request, set }) => {
     if (!MUTATING_METHODS.has(request.method)) return;
 
+    // HTTP SQL Gateway uses explicit per-instance Bearer token auth (no ambient cookies)
+    const pathname = new URL(request.url).pathname;
+    if (
+      (pathname === "/api/sql" || pathname === "/api/sql/batch") &&
+      request.headers.get("authorization")?.startsWith("Bearer ")
+    ) {
+      return;
+    }
+
     const secFetchSite = request.headers.get("sec-fetch-site");
     const origin = request.headers.get("origin");
 
@@ -60,7 +71,8 @@ const api = new Elysia({ prefix: "/api" })
   .use(instanceRoutes)
   .use(monitorRoutes)
   .use(backupRoutes)
-  .use(settingsRoutes);
+  .use(settingsRoutes)
+  .use(sqlRoutes);
 
 const lastScheduledRunMinute = new Map<string, string>();
 
@@ -207,6 +219,7 @@ if (import.meta.main) {
     console.log(`Received ${signal}; draining active jobs before exit...`);
     await beginShutdownAndDrain(20_000).catch(() => {});
     await app.stop().catch(() => {});
+    await closeAllSqlPools().catch(() => {});
     await pgAdmin.end({ timeout: 3 }).catch(() => {});
     checkpointAndCloseSqlite();
     process.exit(0);

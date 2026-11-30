@@ -53,6 +53,7 @@ const initialCreateName = ref("");
 
 const credsSheetOpen = ref(false);
 const createdCreds = ref<{
+  instanceId?: string;
   dbName: string;
   password: string;
   primaryTier?: "local" | "external";
@@ -63,6 +64,11 @@ const createdCreds = ref<{
     label: string | null;
     lastSyncAt: string | null;
     lastSyncStatus: string | null;
+  } | null;
+  httpSql?: {
+    endpoint: string;
+    configured: boolean;
+    token: string | null;
   } | null;
   connectionStrings: { internal: string; transaction: string; session: string; direct: string };
 } | null>(null);
@@ -141,10 +147,12 @@ async function showConnections(inst: InstanceItem) {
   const res = await api.api.instances({ id: inst.id }).connections.get();
   if (res.data && "connectionStrings" in res.data && res.data.connectionStrings) {
     createdCreds.value = {
+      instanceId: inst.id,
       dbName: inst.db_name,
       password: "password" in res.data && typeof res.data.password === "string" ? res.data.password : "",
       primaryTier: "primaryTier" in res.data ? res.data.primaryTier : inst.primary_tier,
       standby: "standby" in res.data ? res.data.standby : null,
+      httpSql: "httpSql" in res.data ? res.data.httpSql : null,
       connectionStrings: res.data.connectionStrings,
     };
     credsSheetOpen.value = true;
