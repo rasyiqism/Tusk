@@ -254,6 +254,24 @@ Tusk keeps **Tusk Local** as the Primary (`Layer 1`) database by default, while 
 3. **Failback → Tusk Primary (`Kembalikan Tusk Primary`):** Reverse-streams the latest data `External → Local` (`--no-owner --role=<local_user>`), resumes local role logins, and switches `primary_tier = local`.
 4. **One-Off Migration (`Instances → Scale-Out / Migrasi`):** Opens a streaming `pg_dump | pg_restore` wizard directly into a dedicated PostgreSQL server.
 
+### Cloudflare Hyperdrive & Workers Integration
+When connecting **Cloudflare Workers** to Tusk on a VPS (especially behind provider SYN/anti-DDoS rate limits on ports `5432`/`6432`), use **Cloudflare Hyperdrive** instead of opening raw TCP+TLS connections from every cold Worker isolate:
+
+1. **Issue a CA-trusted TLS cert on the VPS** (recommended for end-to-end verified TLS with `sslmode=verify-full`):
+   ```bash
+   sudo certbot certonly --standalone -d db.example.com \
+     --deploy-hook 'cp /etc/letsencrypt/live/db.example.com/fullchain.pem /opt/tusk/pgbouncer/certs/server.crt && cp /etc/letsencrypt/live/db.example.com/privkey.pem /opt/tusk/pgbouncer/certs/server.key && chmod 644 /opt/tusk/pgbouncer/certs/server.crt /opt/tusk/pgbouncer/certs/server.key && docker compose -f /opt/tusk/docker-compose.yml restart pgbouncer'
+   ```
+   *(If port 80 is busy behind Traefik/Nginx, use `--webroot` or DNS-01 challenge instead of `--standalone`.)*
+2. **Create the Hyperdrive config** pointing to PgBouncer (`6432`):
+   ```bash
+   npx wrangler hyperdrive create tusk-db \
+     --connection-string="postgres://app_user:PASSWORD@db.example.com:6432/app_db?sslmode=verify-full"
+   ```
+   *(Or use `sslmode=disable` if you prefer skipping CA setup.)*
+3. PgBouncer in `docker-compose.yml` enables `TCP_KEEPALIVE=1` (`idle=30s`) and `CLIENT_IDLE_TIMEOUT=0` so Hyperdrive's persistent edge pool stays warm without triggering repeated TCP SYN bursts or NAT drops.
+4. In your Worker (`postgres.js`), connect using `env.HYPERDRIVE.connectionString` (`MAX_PREPARED_STATEMENTS=200` is enabled, or set `prepare: false` for maximum compatibility).
+
 ---
 
 ## 11. Disaster Recovery (Cold DR)

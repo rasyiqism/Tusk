@@ -61,27 +61,44 @@ services:
       DEFAULT_POOL_SIZE: ${PGB_DEFAULT_POOL_SIZE:-15}
       RESERVE_POOL_SIZE: ${PGB_RESERVE_POOL_SIZE:-5}
       MAX_PREPARED_STATEMENTS: 200
+      TCP_KEEPALIVE: 1
+      TCP_KEEPIDLE: 30
+      TCP_KEEPINTVL: 10
+      TCP_KEEPCNT: 5
+      SERVER_IDLE_TIMEOUT: ${PGB_SERVER_IDLE_TIMEOUT:-300}
+      CLIENT_IDLE_TIMEOUT: ${PGB_CLIENT_IDLE_TIMEOUT:-0}
       ADMIN_USERS: postgres
       CLIENT_TLS_SSLMODE: ${PGB_TLS_MODE:-allow}
       CLIENT_TLS_CERT_FILE: /etc/pgbouncer/tls/server.crt
       CLIENT_TLS_KEY_FILE: /etc/pgbouncer/tls/server.key
       PG_SUPERUSER_PASSWORD: ${PG_SUPERUSER_PASSWORD:?Set PG_SUPERUSER_PASSWORD in Dokploy Environment or .env}
       PGBOUNCER_AUTH_PASSWORD: ${PGBOUNCER_AUTH_PASSWORD:-pgbouncer_auth_default_change_me}
+      PUBLIC_DB_HOST: ${PUBLIC_DB_HOST:-localhost}
     ports:
       - "${PGB_BIND_IP:-0.0.0.0}:${PGB_PORT:-6432}:6432"
     volumes:
       - pgbouncer_tls:/etc/pgbouncer/tls
+      - ${PGB_TLS_CERTS_DIR:-./pgbouncer/certs}:/etc/pgbouncer/certs:ro
     command:
       - "/bin/sh"
       - "-c"
       - |
         mkdir -p /etc/pgbouncer/tls
-        if [ ! -f /etc/pgbouncer/tls/server.crt ] || [ ! -f /etc/pgbouncer/tls/server.key ]; then
+        if [ -f /etc/pgbouncer/certs/server.crt ] && [ -f /etc/pgbouncer/certs/server.key ]; then
+          cp /etc/pgbouncer/certs/server.crt /etc/pgbouncer/tls/server.crt
+          cp /etc/pgbouncer/certs/server.key /etc/pgbouncer/tls/server.key
+          chmod 600 /etc/pgbouncer/tls/server.key
+          chmod 644 /etc/pgbouncer/tls/server.crt
+        elif [ ! -f /etc/pgbouncer/tls/server.crt ] || [ ! -f /etc/pgbouncer/tls/server.key ]; then
+          SAN="DNS:localhost,DNS:pgbouncer,IP:127.0.0.1"
+          if [ -n "$$PUBLIC_DB_HOST" ] && [ "$$PUBLIC_DB_HOST" != "localhost" ]; then
+            SAN="$$SAN,DNS:$$PUBLIC_DB_HOST"
+          fi
           openssl req -x509 -newkey rsa:2048 -nodes -days 3650 \
             -keyout /etc/pgbouncer/tls/server.key \
             -out /etc/pgbouncer/tls/server.crt \
             -subj "/CN=pgbouncer" \
-            -addext "subjectAltName=DNS:localhost,DNS:pgbouncer,IP:127.0.0.1" 2>/dev/null
+            -addext "subjectAltName=$$SAN" 2>/dev/null
           chmod 600 /etc/pgbouncer/tls/server.key
           chmod 644 /etc/pgbouncer/tls/server.crt
         fi

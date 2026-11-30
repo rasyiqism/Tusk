@@ -1,6 +1,9 @@
 .env
 pgbouncer/userlist.txt
 pgbouncer/tls/
+pgbouncer/certs/*.crt
+pgbouncer/certs/*.key
+pgbouncer/certs/*.pem
 node_modules/
 panel/node_modules/
 docs/node_modules/
