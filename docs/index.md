@@ -13,6 +13,9 @@ hero:
       text: Deploy
       link: /DEPLOYMENT
     - theme: alt
+      text: Connect Apps
+      link: /CONNECTING
+    - theme: alt
       text: Architecture
       link: /ARCHITECTURE
     - theme: alt
@@ -54,7 +57,7 @@ git clone https://github.com/rasyiqism/Tusk.git
 cd Tusk
 chmod +x scripts/init-secrets.sh scripts/cold-dr.sh scripts/init-auth-query.sh
 ./scripts/init-secrets.sh
-docker compose up -d --build
+docker compose up -d
 ```
 
-Open **`http://127.0.0.1:4310`** on the host or follow [Production Deployment & Scaling](/DEPLOYMENT) for **Dokploy**, **Cloudflare R2**, **Vertical Tuning**, and **Layer 2 Failover**.
+Open **`http://127.0.0.1:4310`** on the host, follow [Production Deployment & Scaling](/DEPLOYMENT) for **Dokploy** & **Cloudflare R2**, and read [Connecting Your Apps](/CONNECTING) to integrate your backend, Workers, Web SPA, or Tauri app.

@@ -130,6 +130,7 @@ For full step-by-step instructions, scaling presets, S3/R2 setup, and troublesho
 Online site (GitHub Pages): **[https://rasyiqism.github.io/Tusk/](https://rasyiqism.github.io/Tusk/)**
 
 * **[Production Deployment, Scaling & Operations Guide](docs/DEPLOYMENT.md)** — Secrets generation, Dokploy setup, S3/R2 backups, alerts, redeploy safety, vertical/horizontal scaling, Cold DR, and troubleshooting.
+* **[Connecting Your Apps](docs/CONNECTING.md)** — Step-by-step guide to connect backends (`DATABASE_URL` / Drizzle / Prisma), Cloudflare Workers (Hyperdrive & `/api/sql`), and Web/Tauri apps (`/api/data` + JWT + RLS) after deploying Tusk.
 * **[System Architecture & Internals](docs/ARCHITECTURE.md)** — Multi-tenant SQL isolation, PgBouncer auth flow, SQLite migration & crash recovery lifecycle, encryption design, and trade-offs.
 * **[HTTP & SSE API Reference](docs/API.md)** — Every endpoint, auth/CSRF header rule, query parameter, JSON schema, and live stream contract.
 * **[Security Policy](SECURITY.md)** — Hardening guarantees and vulnerability disclosure.

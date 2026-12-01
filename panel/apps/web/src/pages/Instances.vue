@@ -461,96 +461,107 @@ onMounted(load);
                 </button>
               </div>
 
-              <div v-else class="inline-flex items-center justify-end gap-0.5">
+              <div v-else class="inline-flex flex-wrap items-center justify-end gap-0.5">
                 <button
                   @click="router.push(`/instances/${inst.id}/tables`)"
                   aria-label="Tables"
                   title="Tables"
-                  class="inline-flex min-h-[38px] min-w-[38px] sm:min-h-0 sm:min-w-0 items-center justify-center rounded-lg p-2 sm:p-1.5 text-indigo-600 transition active:scale-95 hover:bg-neutral-100"
+                  class="group inline-flex min-h-[38px] min-w-[38px] sm:min-h-0 sm:min-w-0 items-center justify-center rounded-lg px-2 py-2 sm:px-2 sm:py-1.5 text-indigo-600 transition-all duration-200 active:scale-95 hover:bg-indigo-50"
                 >
-                  <AppIcon name="table" size="sm" />
+                  <AppIcon name="table" size="sm" class="shrink-0" />
+                  <span class="max-w-0 overflow-hidden whitespace-nowrap text-[11px] font-medium opacity-0 transition-all duration-200 ease-out group-hover:ml-1.5 group-hover:max-w-[96px] group-hover:opacity-100 group-focus-visible:ml-1.5 group-focus-visible:max-w-[96px] group-focus-visible:opacity-100">Tables</span>
                 </button>
                 <button
                   @click="showConnections(inst)"
                   aria-label="Connections"
                   title="Connections"
-                  class="inline-flex min-h-[38px] min-w-[38px] sm:min-h-0 sm:min-w-0 items-center justify-center rounded-lg p-2 sm:p-1.5 text-neutral-600 transition active:scale-95 hover:bg-neutral-100 hover:text-neutral-900"
+                  class="group inline-flex min-h-[38px] min-w-[38px] sm:min-h-0 sm:min-w-0 items-center justify-center rounded-lg px-2 py-2 sm:px-2 sm:py-1.5 text-neutral-600 transition-all duration-200 active:scale-95 hover:bg-neutral-100 hover:text-neutral-900"
                 >
-                  <AppIcon name="link" size="sm" />
+                  <AppIcon name="link" size="sm" class="shrink-0" />
+                  <span class="max-w-0 overflow-hidden whitespace-nowrap text-[11px] font-medium opacity-0 transition-all duration-200 ease-out group-hover:ml-1.5 group-hover:max-w-[96px] group-hover:opacity-100 group-focus-visible:ml-1.5 group-focus-visible:max-w-[96px] group-focus-visible:opacity-100">Connect</span>
                 </button>
                 <button
                   @click="triggerBackup(inst)"
                   :disabled="busyId === inst.id"
                   aria-label="Backup"
                   title="Backup"
-                  class="inline-flex min-h-[38px] min-w-[38px] sm:min-h-0 sm:min-w-0 items-center justify-center rounded-lg p-2 sm:p-1.5 text-emerald-600 transition active:scale-95 hover:bg-neutral-100 disabled:opacity-50"
+                  class="group inline-flex min-h-[38px] min-w-[38px] sm:min-h-0 sm:min-w-0 items-center justify-center rounded-lg px-2 py-2 sm:px-2 sm:py-1.5 text-emerald-600 transition-all duration-200 active:scale-95 hover:bg-emerald-50 disabled:opacity-50"
                 >
-                  <AppIcon name="upload" size="sm" />
+                  <AppIcon name="upload" size="sm" class="shrink-0" />
+                  <span class="max-w-0 overflow-hidden whitespace-nowrap text-[11px] font-medium opacity-0 transition-all duration-200 ease-out group-hover:ml-1.5 group-hover:max-w-[96px] group-hover:opacity-100 group-focus-visible:ml-1.5 group-focus-visible:max-w-[96px] group-focus-visible:opacity-100">Backup</span>
                 </button>
                 <button
                   @click="cloneTargetInst = inst; cloneTargetName = `${inst.name}_staging`; cloneSheetOpen = true"
                   aria-label="Clone"
                   title="Clone"
-                  class="inline-flex min-h-[38px] min-w-[38px] sm:min-h-0 sm:min-w-0 items-center justify-center rounded-lg p-2 sm:p-1.5 text-neutral-600 transition active:scale-95 hover:bg-neutral-100 hover:text-neutral-900"
+                  class="group inline-flex min-h-[38px] min-w-[38px] sm:min-h-0 sm:min-w-0 items-center justify-center rounded-lg px-2 py-2 sm:px-2 sm:py-1.5 text-neutral-600 transition-all duration-200 active:scale-95 hover:bg-neutral-100 hover:text-neutral-900"
                 >
-                  <AppIcon name="copy" size="sm" />
+                  <AppIcon name="copy" size="sm" class="shrink-0" />
+                  <span class="max-w-0 overflow-hidden whitespace-nowrap text-[11px] font-medium opacity-0 transition-all duration-200 ease-out group-hover:ml-1.5 group-hover:max-w-[96px] group-hover:opacity-100 group-focus-visible:ml-1.5 group-focus-visible:max-w-[96px] group-focus-visible:opacity-100">Clone</span>
                 </button>
                 <button
                   @click="tuningInst = inst; tuningSheetOpen = true"
                   aria-label="Scale & Schedule"
                   title="Scale & Schedule"
-                  class="inline-flex min-h-[38px] min-w-[38px] sm:min-h-0 sm:min-w-0 items-center justify-center rounded-lg p-2 sm:p-1.5 text-neutral-600 transition active:scale-95 hover:bg-neutral-100 hover:text-neutral-900"
+                  class="group inline-flex min-h-[38px] min-w-[38px] sm:min-h-0 sm:min-w-0 items-center justify-center rounded-lg px-2 py-2 sm:px-2 sm:py-1.5 text-neutral-600 transition-all duration-200 active:scale-95 hover:bg-neutral-100 hover:text-neutral-900"
                 >
-                  <AppIcon name="sliders" size="sm" />
+                  <AppIcon name="sliders" size="sm" class="shrink-0" />
+                  <span class="max-w-0 overflow-hidden whitespace-nowrap text-[11px] font-medium opacity-0 transition-all duration-200 ease-out group-hover:ml-1.5 group-hover:max-w-[96px] group-hover:opacity-100 group-focus-visible:ml-1.5 group-focus-visible:max-w-[96px] group-focus-visible:opacity-100">Scale</span>
                 </button>
                 <button
                   @click="dataApiInst = inst; dataApiSheetOpen = true"
                   aria-label="Client Data API"
                   title="Client Data API (Web / Tauri)"
-                  class="inline-flex min-h-[38px] min-w-[38px] sm:min-h-0 sm:min-w-0 items-center justify-center rounded-lg p-2 sm:p-1.5 text-sky-600 transition active:scale-95 hover:bg-neutral-100"
+                  class="group inline-flex min-h-[38px] min-w-[38px] sm:min-h-0 sm:min-w-0 items-center justify-center rounded-lg px-2 py-2 sm:px-2 sm:py-1.5 text-sky-600 transition-all duration-200 active:scale-95 hover:bg-sky-50"
                 >
-                  <AppIcon name="code" size="sm" />
+                  <AppIcon name="code" size="sm" class="shrink-0" />
+                  <span class="max-w-0 overflow-hidden whitespace-nowrap text-[11px] font-medium opacity-0 transition-all duration-200 ease-out group-hover:ml-1.5 group-hover:max-w-[96px] group-hover:opacity-100 group-focus-visible:ml-1.5 group-focus-visible:max-w-[96px] group-focus-visible:opacity-100">Data API</span>
                 </button>
                 <button
                   @click="layer2Inst = inst; layer2SheetOpen = true"
                   aria-label="Layer 2 & Failover"
                   title="Layer 2 & Failover"
-                  class="inline-flex min-h-[38px] min-w-[38px] sm:min-h-0 sm:min-w-0 items-center justify-center rounded-lg p-2 sm:p-1.5 text-emerald-600 transition active:scale-95 hover:bg-neutral-100"
+                  class="group inline-flex min-h-[38px] min-w-[38px] sm:min-h-0 sm:min-w-0 items-center justify-center rounded-lg px-2 py-2 sm:px-2 sm:py-1.5 text-emerald-600 transition-all duration-200 active:scale-95 hover:bg-emerald-50"
                 >
-                  <AppIcon name="layers" size="sm" />
+                  <AppIcon name="layers" size="sm" class="shrink-0" />
+                  <span class="max-w-0 overflow-hidden whitespace-nowrap text-[11px] font-medium opacity-0 transition-all duration-200 ease-out group-hover:ml-1.5 group-hover:max-w-[96px] group-hover:opacity-100 group-focus-visible:ml-1.5 group-focus-visible:max-w-[96px] group-focus-visible:opacity-100">Layer 2</span>
                 </button>
                 <button
                   @click="migrateInst = inst; migrateSheetOpen = true"
                   aria-label="Migrate"
                   title="Migrate"
-                  class="inline-flex min-h-[38px] min-w-[38px] sm:min-h-0 sm:min-w-0 items-center justify-center rounded-lg p-2 sm:p-1.5 text-indigo-600 transition active:scale-95 hover:bg-neutral-100"
+                  class="group inline-flex min-h-[38px] min-w-[38px] sm:min-h-0 sm:min-w-0 items-center justify-center rounded-lg px-2 py-2 sm:px-2 sm:py-1.5 text-indigo-600 transition-all duration-200 active:scale-95 hover:bg-indigo-50"
                 >
-                  <AppIcon name="rocket" size="sm" />
+                  <AppIcon name="rocket" size="sm" class="shrink-0" />
+                  <span class="max-w-0 overflow-hidden whitespace-nowrap text-[11px] font-medium opacity-0 transition-all duration-200 ease-out group-hover:ml-1.5 group-hover:max-w-[96px] group-hover:opacity-100 group-focus-visible:ml-1.5 group-focus-visible:max-w-[96px] group-focus-visible:opacity-100">Migrate</span>
                 </button>
                 <button
                   @click="resetPassword(inst)"
                   aria-label="Reset Password"
                   title="Reset Password"
-                  class="inline-flex min-h-[38px] min-w-[38px] sm:min-h-0 sm:min-w-0 items-center justify-center rounded-lg p-2 sm:p-1.5 text-neutral-600 transition active:scale-95 hover:bg-neutral-100 hover:text-neutral-900"
+                  class="group inline-flex min-h-[38px] min-w-[38px] sm:min-h-0 sm:min-w-0 items-center justify-center rounded-lg px-2 py-2 sm:px-2 sm:py-1.5 text-neutral-600 transition-all duration-200 active:scale-95 hover:bg-neutral-100 hover:text-neutral-900"
                 >
-                  <AppIcon name="unlock" size="sm" />
+                  <AppIcon name="unlock" size="sm" class="shrink-0" />
+                  <span class="max-w-0 overflow-hidden whitespace-nowrap text-[11px] font-medium opacity-0 transition-all duration-200 ease-out group-hover:ml-1.5 group-hover:max-w-[96px] group-hover:opacity-100 group-focus-visible:ml-1.5 group-focus-visible:max-w-[96px] group-focus-visible:opacity-100">Password</span>
                 </button>
                 <button
                   @click="togglePause(inst)"
                   :disabled="busyId === inst.id"
                   :aria-label="inst.status === 'active' ? 'Pause' : 'Resume'"
                   :title="inst.status === 'active' ? 'Pause' : 'Resume'"
-                  class="inline-flex min-h-[38px] min-w-[38px] sm:min-h-0 sm:min-w-0 items-center justify-center rounded-lg p-2 sm:p-1.5 text-amber-600 transition active:scale-95 hover:bg-neutral-100 disabled:opacity-50"
+                  class="group inline-flex min-h-[38px] min-w-[38px] sm:min-h-0 sm:min-w-0 items-center justify-center rounded-lg px-2 py-2 sm:px-2 sm:py-1.5 text-amber-600 transition-all duration-200 active:scale-95 hover:bg-amber-50 disabled:opacity-50"
                 >
-                  <AppIcon :name="inst.status === 'active' ? 'pause' : 'play'" size="sm" />
+                  <AppIcon :name="inst.status === 'active' ? 'pause' : 'play'" size="sm" class="shrink-0" />
+                  <span class="max-w-0 overflow-hidden whitespace-nowrap text-[11px] font-medium opacity-0 transition-all duration-200 ease-out group-hover:ml-1.5 group-hover:max-w-[96px] group-hover:opacity-100 group-focus-visible:ml-1.5 group-focus-visible:max-w-[96px] group-focus-visible:opacity-100">{{ inst.status === "active" ? "Pause" : "Resume" }}</span>
                 </button>
                 <button
                   @click="deleteDb(inst)"
                   aria-label="Delete"
                   title="Delete"
-                  class="inline-flex min-h-[38px] min-w-[38px] sm:min-h-0 sm:min-w-0 items-center justify-center rounded-lg p-2 sm:p-1.5 text-rose-600 transition active:scale-95 hover:bg-rose-50"
+                  class="group inline-flex min-h-[38px] min-w-[38px] sm:min-h-0 sm:min-w-0 items-center justify-center rounded-lg px-2 py-2 sm:px-2 sm:py-1.5 text-rose-600 transition-all duration-200 active:scale-95 hover:bg-rose-50"
                 >
-                  <AppIcon name="trash" size="sm" />
+                  <AppIcon name="trash" size="sm" class="shrink-0" />
+                  <span class="max-w-0 overflow-hidden whitespace-nowrap text-[11px] font-medium opacity-0 transition-all duration-200 ease-out group-hover:ml-1.5 group-hover:max-w-[96px] group-hover:opacity-100 group-focus-visible:ml-1.5 group-focus-visible:max-w-[96px] group-focus-visible:opacity-100">Delete</span>
                 </button>
               </div>
             </td>

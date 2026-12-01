@@ -61,6 +61,7 @@ export default withMermaid({
     nav: [
       { text: "Home", link: "/" },
       { text: "Deployment", link: "/DEPLOYMENT" },
+      { text: "Connecting Apps", link: "/CONNECTING" },
       { text: "Architecture", link: "/ARCHITECTURE" },
       { text: "API", link: "/API" },
       { text: "Changelog", link: "/changelog" },
@@ -72,6 +73,7 @@ export default withMermaid({
         items: [
           { text: "Overview", link: "/" },
           { text: "Production Deployment & Scaling", link: "/DEPLOYMENT" },
+          { text: "Connecting Your Apps", link: "/CONNECTING" },
         ],
       },
       {
