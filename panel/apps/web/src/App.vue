@@ -156,7 +156,27 @@ onMounted(checkAuth);
         </RouterLink>
       </nav>
 
-      <div class="border-t border-neutral-200 p-2">
+      <div class="border-t border-neutral-200 p-2 space-y-0.5">
+        <a
+          href="https://tuskpg.crediblemark.com/"
+          target="_blank"
+          rel="noopener noreferrer"
+          @click="mobileMenuOpen = false"
+          class="flex items-center justify-between rounded-lg px-3 py-2 text-xs text-neutral-600 transition hover:bg-neutral-100 hover:text-neutral-900"
+        >
+          <span>Documentation</span>
+          <AppIcon name="book-open" size="sm" />
+        </a>
+        <a
+          href="https://github.com/rasyiqism/Tusk"
+          target="_blank"
+          rel="noopener noreferrer"
+          @click="mobileMenuOpen = false"
+          class="flex items-center justify-between rounded-lg px-3 py-2 text-xs text-neutral-600 transition hover:bg-neutral-100 hover:text-neutral-900"
+        >
+          <span>GitHub Repo</span>
+          <AppIcon name="code" size="sm" />
+        </a>
         <button
           @click="logout"
           class="flex w-full items-center justify-between rounded-lg px-3 py-2 text-xs text-neutral-600 transition hover:bg-rose-50 hover:text-rose-700"
