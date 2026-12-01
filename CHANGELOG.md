@@ -4,7 +4,15 @@ All notable changes to **Tusk** are documented in this file.
 
 ## [Unreleased]
 
+---
+
+## [v2.6.0] - 2026-12-01
+
 ### Added
+* **Client Data API (Web & Tauri, External JWT + Postgres RLS):** Added SQLite migration `v5` (`client_data_api_v2_6`), zero-dependency `HS256`/`RS256`/`ES256` JWKS verifier (`lib/jwt.ts`), parameterized REST & RPC endpoints (`GET`/`POST`/`PATCH`/`DELETE /api/data/:db/:table` and `POST /api/data/:db/rpc/:fn`), per-database CORS & admin CSRF isolation, restricted `<db>_anon`/`<db>_auth` (`NOBYPASSRLS`) roles, 1-click enable + `Auto-Grant public Schema` (`DataApiSheet.vue`), and `rotate-key`/`rotate-jwt` endpoints.
+* **Prebuilt Multi-Arch GHCR Deployment:** Extended `.github/workflows/release-docker.yml` to build and push both `ghcr.io/rasyiqism/tusk:latest` and `ghcr.io/rasyiqism/tusk-pgbouncer:latest`, switched `docker-compose.yml` to pull prebuilt GHCR images by default (zero VPS build overhead), and added `docker-compose.dev.yml` for local source builds.
+* **Panel UX & Navigation Polish:** Added smooth hover/focus-expanding text labels to all 11 database row action buttons in `Instances.vue`, added **Documentation** (`https://tuskpg.crediblemark.com/`) and **GitHub Repo** links to the sidebar in `App.vue` (updated badge to `v2.6`), and blocked browser password autofill on the Data API JWT secret input.
+* **Connecting Your Apps Guide:** Added [docs/CONNECTING.md](docs/CONNECTING.md) (wired into VitePress nav, sidebar, hero, and `README.md`) covering PgBouncer/ORMs, Cloudflare Hyperdrive & `/api/sql`, Web/Tauri Client Data API + RLS, all 11 database action buttons, and `Network & Alerts` settings.
 * **HTTP SQL Gateway (`HTTPS :443` for Serverless / Cloudflare Workers):** Added SQLite migration `v4` (`http_sql_gateway_v2_5`), `services/sqlGateway.ts`, `POST /api/sql`, atomic `POST /api/sql/batch`, per-instance `POST`/`DELETE /api/instances/:id/sql-token` (`SHA-256` lookup + `AES-256-GCM` vault), and an **HTTPS (:443)** tab in `ConnectionSheet.vue`.
 * **Hyperdrive Keepalive & CA-Trusted PgBouncer TLS:** Added `TCP_KEEPALIVE`, `CLIENT_IDLE_TIMEOUT=0`, `PUBLIC_DB_HOST` SAN injection, and `./pgbouncer/certs` mount (`PGB_TLS_CERTS_DIR`) for Let's Encrypt `sslmode=verify-full`.
 * **Swiss Light UI & Modular Sheets:** Refactored UI to Swiss Hairline Light Mode (`neutral-50`/`white`, `neutral-200` dividers, sticky sidebar & Settings form, `TableSkeleton`, extracted `TuningSheet`/`MigrateSheet`/`Layer2Sheet`) with complete English localization.
