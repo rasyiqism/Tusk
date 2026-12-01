@@ -139,7 +139,7 @@ onMounted(checkAuth);
           <AppIcon name="tusk" size="md" class="text-emerald-600" />
           <span class="font-extrabold tracking-tight text-neutral-900">Tusk</span>
         </div>
-        <span class="rounded-sm bg-neutral-100 border border-neutral-200 px-1.5 py-0.5 font-mono text-[10px] text-neutral-600">v2.4</span>
+        <span class="rounded-sm bg-neutral-100 border border-neutral-200 px-1.5 py-0.5 font-mono text-[10px] text-neutral-600">v2.6</span>
       </RouterLink>
 
       <nav class="flex-1 divide-y divide-neutral-100 p-2">

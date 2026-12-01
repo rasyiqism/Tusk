@@ -217,3 +217,24 @@ Starts an asynchronous streaming `pg_dump | pg_restore` scale-out migration job.
 * `PUT /api/settings` — Updates settings after anti-SSRF validation on URLs (`disk_alert_pct` / `ram_alert_pct` `10..99`, `ssl_mode`: `require | prefer | disable`).
 * `POST /api/settings/test-alert` — Triggers test notifications across active `ntfy`, `webhook`, and `smtp` channels.
 * `GET /api/settings/audit` — Returns the latest 100 rows from `audit_events`.
+
+---
+
+## 7. Client Data API (`/api/data/:db/*`, External JWT + Postgres RLS)
+
+Opt-in per-database REST & RPC API designed for direct **Web SPA** and **Tauri Desktop** clients without a custom backend.
+
+* **Headers:**
+  * `x-tusk-key: tsk_pub_...` (required; identifies the active database and grants `<db>_anon` role)
+  * `Authorization: Bearer <jwt>` (optional; verified via HS256 secret or JWKS URL, upgrading transaction role to `<db>_auth` and populating `request.jwt.claim.sub` and `request.jwt.claims`)
+  * `Accept-Profile` / `Content-Profile` or `?schema=<name>` (defaults to `public`, must be in instance `exposedSchemas`)
+* **Endpoints:**
+  * `GET /api/data/:db/:table` — Supports `select=col1,col2`, filters (`eq`, `neq`, `gt`, `gte`, `lt`, `lte`, `like`, `ilike`, `in.(a,b)`, `is.null|not_null|true|false`), `order=col.asc|desc`, `limit` (`1..1000`), `offset`.
+  * `POST /api/data/:db/:table` — Insert single row object or array (up to 500 rows) with `RETURNING *`.
+  * `PATCH /api/data/:db/:table?<filter>` — Parameterized update (requires at least one filter) with `RETURNING *`.
+  * `DELETE /api/data/:db/:table?<filter>` — Parameterized delete (requires at least one filter) with `RETURNING *`.
+  * `POST /api/data/:db/rpc/:fn` — Calls a PostgreSQL function with named JSON arguments.
+* **Admin Configuration Endpoints (`/api/instances/:id/data-api`):**
+  * `GET /api/instances/:id/data-api` — Returns Data API config, public key, and Postgres role names.
+  * `PUT /api/instances/:id/data-api` — Enables/disables Data API, provisions `<db>_anon` / `<db>_auth` roles, and updates CORS origins, JWT/JWKS settings, and exposed schemas.
+  * `POST /api/instances/:id/data-api/rotate-key` — Rotates the `tsk_pub_...` public key.

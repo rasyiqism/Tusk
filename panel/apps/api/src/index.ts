@@ -1,11 +1,11 @@
 import { Elysia } from "elysia";
-import { cors } from "@elysiajs/cors";
 import { cron } from "@elysiajs/cron";
 import { staticPlugin } from "@elysiajs/static";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { checkpointAndCloseSqlite, sqlite, type InstanceRow } from "./db/schema";
 import { authRoutes } from "./routes/auth";
+import { dataRoutes } from "./routes/data";
 import { instanceRoutes } from "./routes/instances";
 import { monitorRoutes } from "./routes/monitor";
 import { backupRoutes } from "./routes/backups";
@@ -39,8 +39,11 @@ const api = new Elysia({ prefix: "/api" })
   .onBeforeHandle(({ request, set }) => {
     if (!MUTATING_METHODS.has(request.method)) return;
 
-    // HTTP SQL Gateway uses explicit per-instance Bearer token auth (no ambient cookies)
+    // HTTP SQL Gateway & Client Data API do not rely on ambient panel session cookies
     const pathname = new URL(request.url).pathname;
+    if (pathname.startsWith("/api/data/")) {
+      return;
+    }
     if (
       (pathname === "/api/sql" || pathname === "/api/sql/batch") &&
       request.headers.get("authorization")?.startsWith("Bearer ")
@@ -72,17 +75,39 @@ const api = new Elysia({ prefix: "/api" })
   .use(monitorRoutes)
   .use(backupRoutes)
   .use(settingsRoutes)
-  .use(sqlRoutes);
+  .use(sqlRoutes)
+  .use(dataRoutes);
 
 const lastScheduledRunMinute = new Map<string, string>();
 
+function applyAdminCorsHeaders(
+  set: { headers: Record<string, string | number> },
+  request: Request
+) {
+  set.headers["access-control-allow-credentials"] = "true";
+  const origin = request.headers.get("origin");
+  if (origin && allowedCorsOrigins.includes(origin)) {
+    set.headers["access-control-allow-origin"] = origin;
+    set.headers["vary"] = "Origin";
+  }
+}
+
 export const app = new Elysia()
-  .use(
-    cors({
-      origin: allowedCorsOrigins.length > 0 ? allowedCorsOrigins : false,
-      credentials: true,
-    })
-  )
+  .onRequest(({ request, set }) => {
+    const pathname = new URL(request.url).pathname;
+    if (pathname.startsWith("/api/data/")) {
+      return;
+    }
+    applyAdminCorsHeaders(set, request);
+    if (request.method === "OPTIONS") {
+      const reqHeaders = request.headers.get("access-control-request-headers");
+      const reqMethod = request.headers.get("access-control-request-method");
+      if (reqMethod) set.headers["access-control-allow-methods"] = reqMethod;
+      if (reqHeaders) set.headers["access-control-allow-headers"] = reqHeaders;
+      set.headers["access-control-max-age"] = "5";
+      return new Response(null, { status: 204 });
+    }
+  })
   .use(
     cron({
       name: "per-instance-backup-scheduler",

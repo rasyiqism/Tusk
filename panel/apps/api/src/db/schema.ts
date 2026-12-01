@@ -139,6 +139,25 @@ export const MIGRATIONS: SqliteMigration[] = [
       `);
     },
   },
+  {
+    version: 5,
+    name: "client_data_api_v2_6",
+    up: (db) => {
+      addColumnIfMissing(db, "instances", "data_api_enabled", "INTEGER NOT NULL DEFAULT 0");
+      addColumnIfMissing(db, "instances", "data_api_anon_key_hash", "TEXT");
+      addColumnIfMissing(db, "instances", "data_api_anon_key_enc", "TEXT");
+      addColumnIfMissing(db, "instances", "data_api_jwt_secret_enc", "TEXT");
+      addColumnIfMissing(db, "instances", "data_api_jwks_url", "TEXT");
+      addColumnIfMissing(db, "instances", "data_api_jwt_issuer", "TEXT");
+      addColumnIfMissing(db, "instances", "data_api_jwt_audience", "TEXT");
+      addColumnIfMissing(db, "instances", "data_api_cors_origins", "TEXT NOT NULL DEFAULT '[]'");
+      addColumnIfMissing(db, "instances", "data_api_exposed_schemas", "TEXT NOT NULL DEFAULT '[\"public\"]'");
+      db.exec(`
+        CREATE INDEX IF NOT EXISTS idx_instances_data_api_anon_key_hash
+        ON instances(data_api_anon_key_hash)
+      `);
+    },
+  },
 ];
 
 /**
@@ -264,6 +283,15 @@ export interface InstanceRow {
   layer2_last_error: string | null;
   sql_token_hash?: string | null;
   sql_token_enc?: string | null;
+  data_api_enabled?: number;
+  data_api_anon_key_hash?: string | null;
+  data_api_anon_key_enc?: string | null;
+  data_api_jwt_secret_enc?: string | null;
+  data_api_jwks_url?: string | null;
+  data_api_jwt_issuer?: string | null;
+  data_api_jwt_audience?: string | null;
+  data_api_cors_origins?: string;
+  data_api_exposed_schemas?: string;
   status: "active" | "paused" | "deleted";
   deleted_at: string | null;
   created_at: string;

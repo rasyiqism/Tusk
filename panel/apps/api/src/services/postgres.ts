@@ -90,9 +90,71 @@ export async function updateRoleLimits(usernameRaw: string, limits: RoleLimits) 
   await pgAdmin.unsafe(`ALTER ROLE "${username}" SET statement_timeout = '${statementTimeoutSec}s'`);
 }
 
+export function getDataApiRoleNames(dbNameRaw: string): {
+  anonRole: string;
+  authRole: string;
+} {
+  const dbName = assertPgIdentifier(dbNameRaw, "db_name");
+  const prefix = dbName.slice(0, 58);
+  return {
+    anonRole: `${prefix}_anon`,
+    authRole: `${prefix}_auth`,
+  };
+}
+
+export async function ensureDataApiRoles(dbNameRaw: string, usernameRaw: string) {
+  const dbName = assertPgIdentifier(dbNameRaw, "db_name");
+  const username = assertPgIdentifier(usernameRaw, "db_username");
+  const { anonRole, authRole } = getDataApiRoleNames(dbName);
+
+  for (const role of [anonRole, authRole]) {
+    const escaped = role.replace(/'/g, "''");
+    await pgAdmin.unsafe(
+      `DO $$ BEGIN
+         IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = '${escaped}') THEN
+           CREATE ROLE "${role}" NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS;
+         END IF;
+       END $$;`
+    );
+    await pgAdmin.unsafe(`GRANT "${role}" TO "${username}"`);
+  }
+}
+
+export async function grantPublicSchemaForDataApi(instance: InstanceRow) {
+  const dbName = assertPgIdentifier(instance.db_name, "db_name");
+  const username = assertPgIdentifier(instance.db_username, "db_username");
+  await ensureDataApiRoles(dbName, username);
+  const { anonRole, authRole } = getDataApiRoleNames(dbName);
+
+  const client = postgres(getLocalAdminUrl(instance), {
+    max: 1,
+    connect_timeout: 5,
+  });
+  try {
+    await client.unsafe(`GRANT USAGE ON SCHEMA public TO "${anonRole}", "${authRole}"`);
+    await client.unsafe(
+      `GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO "${authRole}"`
+    );
+    await client.unsafe(`GRANT SELECT ON ALL TABLES IN SCHEMA public TO "${anonRole}"`);
+    await client.unsafe(`GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO "${authRole}"`);
+    await client.unsafe(
+      `ALTER DEFAULT PRIVILEGES FOR ROLE "${username}" IN SCHEMA public GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO "${authRole}"`
+    );
+    await client.unsafe(
+      `ALTER DEFAULT PRIVILEGES FOR ROLE "${username}" IN SCHEMA public GRANT SELECT ON TABLES TO "${anonRole}"`
+    );
+    await client.unsafe(
+      `ALTER DEFAULT PRIVILEGES FOR ROLE "${username}" IN SCHEMA public GRANT USAGE, SELECT ON SEQUENCES TO "${authRole}"`
+    );
+  } finally {
+    await client.end({ timeout: 2 }).catch(() => {});
+  }
+}
+
 export async function dropSharedDatabaseAndRole(dbNameRaw: string, usernameRaw: string) {
   const dbName = assertPgIdentifier(dbNameRaw, "db_name");
   const username = assertPgIdentifier(usernameRaw, "db_username");
+  const { anonRole, authRole } = getDataApiRoleNames(dbName);
 
   await pgAdmin`
     SELECT pg_terminate_backend(pid)
@@ -102,6 +164,8 @@ export async function dropSharedDatabaseAndRole(dbNameRaw: string, usernameRaw: 
   `;
   await pgAdmin.unsafe(`DROP DATABASE IF EXISTS "${dbName}"`);
   await pgAdmin.unsafe(`DROP ROLE IF EXISTS "${username}"`);
+  await pgAdmin.unsafe(`DROP ROLE IF EXISTS "${anonRole}"`);
+  await pgAdmin.unsafe(`DROP ROLE IF EXISTS "${authRole}"`);
 }
 
 export function getLocalAdminUrl(instance: InstanceRow): string {

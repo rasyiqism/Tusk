@@ -2,18 +2,23 @@ import { Elysia, t } from "elysia";
 import { sqlite, type InstanceRow, logAudit } from "../db/schema";
 import {
   assertPgIdentifier,
+  assertPgObjectName,
   decryptSecret,
   encryptSecret,
   generateStrongPassword,
 } from "../lib/crypto";
+import { isSafeOutboundUrl } from "../lib/safeOutboundUrl";
 import {
   buildConnectionStrings,
   buildInstanceConnectionStrings,
   cloneSharedDatabase,
   createSharedDatabase,
   dropSharedDatabaseAndRole,
+  ensureDataApiRoles,
+  getDataApiRoleNames,
   getInstanceAdminUrl,
   getMaskedExternalTarget,
+  grantPublicSchemaForDataApi,
   isExternalPrimary,
   pauseSharedDatabase,
   resetRolePassword,
@@ -34,6 +39,12 @@ import {
 } from "../services/layer2";
 import { evictSqlPool, generateSqlToken, hashSqlToken } from "../services/sqlGateway";
 import {
+  decryptDataApiKeyOrNull,
+  generateDataApiKey,
+  hashDataApiKey,
+  parseJsonStringArray,
+} from "../services/dataApi";
+import {
   checkPgTargetHealth,
   preflightMigration,
   startMigrationJobAsync,
@@ -50,8 +61,13 @@ function serializeInstance(row: InstanceRow) {
     external_url_enc: undefined,
     sql_token_hash: undefined,
     sql_token_enc: undefined,
+    data_api_anon_key_hash: undefined,
+    data_api_anon_key_enc: undefined,
+    data_api_jwt_secret_enc: undefined,
     has_saved_password: Boolean(row.encrypted_password),
     has_sql_token: Boolean(row.sql_token_hash),
+    data_api_enabled: Boolean(row.data_api_enabled),
+    has_data_api_key: Boolean(row.data_api_anon_key_hash),
     primary_tier: (extPrimary ? "external" : "local") as "local" | "external",
     is_remote: extPrimary,
     has_layer2: Boolean(row.external_url_enc || row.remote_admin_url_enc),
@@ -59,10 +75,26 @@ function serializeInstance(row: InstanceRow) {
   };
 }
 
+const DEFAULT_DATA_API_CORS_ORIGINS = [
+  "tauri://localhost",
+  "http://tauri.localhost",
+  "http://localhost:1420",
+  "http://localhost:5173",
+];
+
 function decryptSqlTokenOrNull(row: InstanceRow): string | null {
   if (!row.sql_token_enc) return null;
   try {
     return decryptSecret(row.sql_token_enc);
+  } catch {
+    return null;
+  }
+}
+
+function decryptJwtSecretOrNull(row: InstanceRow): string | null {
+  if (!row.data_api_jwt_secret_enc) return null;
+  try {
+    return decryptSecret(row.data_api_jwt_secret_enc);
   } catch {
     return null;
   }
@@ -369,6 +401,232 @@ export const instanceRoutes = new Elysia({ prefix: "/instances" })
     await evictSqlPool(row.id);
     logAudit("sql_token_revoke", { db_name: row.db_name }, row.id);
     return { ok: true };
+  })
+  .get("/:id/data-api", ({ params, set }) => {
+    const row = sqlite
+      .prepare("SELECT * FROM instances WHERE id = ? AND status != 'deleted'")
+      .get(params.id) as InstanceRow | undefined;
+    if (!row) {
+      set.status = 404;
+      return { error: "Instance not found" };
+    }
+    return {
+      enabled: Boolean(row.data_api_enabled),
+      endpoint: `/api/data/${row.db_name}`,
+      publicKey: decryptDataApiKeyOrNull(row),
+      hasJwtSecret: Boolean(row.data_api_jwt_secret_enc),
+      jwtSecret: decryptJwtSecretOrNull(row),
+      jwksUrl: row.data_api_jwks_url || null,
+      jwtIssuer: row.data_api_jwt_issuer || null,
+      jwtAudience: row.data_api_jwt_audience || null,
+      corsOrigins: parseJsonStringArray(row.data_api_cors_origins, []),
+      exposedSchemas: parseJsonStringArray(row.data_api_exposed_schemas, ["public"]),
+      roles: getDataApiRoleNames(row.db_name),
+    };
+  })
+  .put(
+    "/:id/data-api",
+    async ({ params, body, set }) => {
+      const row = sqlite
+        .prepare("SELECT * FROM instances WHERE id = ? AND status != 'deleted'")
+        .get(params.id) as InstanceRow | undefined;
+      if (!row) {
+        set.status = 404;
+        return { error: "Instance not found" };
+      }
+
+      const wasEnabled = Boolean(row.data_api_enabled);
+      let corsOrigins = Array.from(
+        new Set(body.corsOrigins.map((s) => s.trim()).filter(Boolean))
+      );
+      if (!wasEnabled && body.enabled && corsOrigins.length === 0) {
+        corsOrigins = [...DEFAULT_DATA_API_CORS_ORIGINS];
+      }
+      const rawSchemas = body.exposedSchemas.map((s) => s.trim()).filter(Boolean);
+      const exposedSchemas = rawSchemas.length > 0 ? Array.from(new Set(rawSchemas)) : ["public"];
+      try {
+        for (const schema of exposedSchemas) {
+          assertPgObjectName(schema, "schema");
+        }
+      } catch (err) {
+        set.status = 400;
+        return { error: err instanceof Error ? err.message : "Invalid schema name" };
+      }
+
+      const jwksUrl = body.jwksUrl?.trim() || null;
+      if (jwksUrl && !(await isSafeOutboundUrl(jwksUrl))) {
+        set.status = 400;
+        return { error: "Invalid or unsafe JWKS URL (must be http/https public endpoint)" };
+      }
+
+      let publicKey = decryptDataApiKeyOrNull(row);
+      let keyHash = row.data_api_anon_key_hash ?? null;
+      let keyEnc = row.data_api_anon_key_enc ?? null;
+      if (body.enabled && !keyHash) {
+        publicKey = generateDataApiKey();
+        keyHash = hashDataApiKey(publicKey);
+        keyEnc = encryptSecret(publicKey);
+      }
+
+      let jwtSecretEnc = row.data_api_jwt_secret_enc ?? null;
+      if (body.clearJwtSecret) {
+        jwtSecretEnc = null;
+      } else if (body.jwtSecret && body.jwtSecret.trim().length > 0) {
+        jwtSecretEnc = encryptSecret(body.jwtSecret.trim());
+      } else if (body.enabled && !jwtSecretEnc && !jwksUrl) {
+        jwtSecretEnc = encryptSecret(generateStrongPassword(32));
+      }
+
+      let rolesProvisioned = false;
+      let warning: string | null = null;
+      if (body.enabled && !isExternalPrimary(row)) {
+        try {
+          await ensureDataApiRoles(row.db_name, row.db_username);
+          rolesProvisioned = true;
+        } catch (err) {
+          warning =
+            err instanceof Error
+              ? `Saved config, but Postgres role provisioning deferred: ${err.message}`
+              : "Saved config, but Postgres role provisioning failed";
+        }
+      }
+
+      sqlite
+        .prepare(
+          `UPDATE instances
+           SET data_api_enabled = ?,
+               data_api_anon_key_hash = ?,
+               data_api_anon_key_enc = ?,
+               data_api_jwt_secret_enc = ?,
+               data_api_jwks_url = ?,
+               data_api_jwt_issuer = ?,
+               data_api_jwt_audience = ?,
+               data_api_cors_origins = ?,
+               data_api_exposed_schemas = ?
+           WHERE id = ?`
+        )
+        .run(
+          body.enabled ? 1 : 0,
+          keyHash,
+          keyEnc,
+          jwtSecretEnc,
+          jwksUrl,
+          body.jwtIssuer?.trim() || null,
+          body.jwtAudience?.trim() || null,
+          JSON.stringify(corsOrigins),
+          JSON.stringify(exposedSchemas),
+          row.id
+        );
+
+      await evictSqlPool(row.id);
+      logAudit(
+        "data_api_update",
+        {
+          db_name: row.db_name,
+          enabled: body.enabled,
+          cors_count: corsOrigins.length,
+          exposed_schemas: exposedSchemas,
+          has_jwks: Boolean(jwksUrl),
+        },
+        row.id
+      );
+
+      let jwtSecret: string | null = null;
+      if (jwtSecretEnc) {
+        try {
+          jwtSecret = decryptSecret(jwtSecretEnc);
+        } catch {
+          jwtSecret = null;
+        }
+      }
+
+      return {
+        ok: true,
+        enabled: body.enabled,
+        endpoint: `/api/data/${row.db_name}`,
+        publicKey,
+        hasJwtSecret: Boolean(jwtSecretEnc),
+        jwtSecret,
+        jwksUrl,
+        jwtIssuer: body.jwtIssuer?.trim() || null,
+        jwtAudience: body.jwtAudience?.trim() || null,
+        corsOrigins,
+        exposedSchemas,
+        roles: getDataApiRoleNames(row.db_name),
+        rolesProvisioned,
+        warning,
+      };
+    },
+    {
+      body: t.Object({
+        enabled: t.Boolean(),
+        corsOrigins: t.Array(t.String()),
+        exposedSchemas: t.Array(t.String()),
+        jwtSecret: t.Optional(t.String()),
+        clearJwtSecret: t.Optional(t.Boolean()),
+        jwksUrl: t.Optional(t.Union([t.String(), t.Null()])),
+        jwtIssuer: t.Optional(t.Union([t.String(), t.Null()])),
+        jwtAudience: t.Optional(t.Union([t.String(), t.Null()])),
+      }),
+    }
+  )
+  .post("/:id/data-api/rotate-key", async ({ params, set }) => {
+    const row = sqlite
+      .prepare("SELECT * FROM instances WHERE id = ? AND status != 'deleted'")
+      .get(params.id) as InstanceRow | undefined;
+    if (!row) {
+      set.status = 404;
+      return { error: "Instance not found" };
+    }
+    const publicKey = generateDataApiKey();
+    const keyHash = hashDataApiKey(publicKey);
+    const keyEnc = encryptSecret(publicKey);
+    sqlite
+      .prepare(
+        "UPDATE instances SET data_api_anon_key_hash = ?, data_api_anon_key_enc = ? WHERE id = ?"
+      )
+      .run(keyHash, keyEnc, row.id);
+    await evictSqlPool(row.id);
+    logAudit("data_api_key_rotate", { db_name: row.db_name }, row.id);
+    return { ok: true, publicKey };
+  })
+  .post("/:id/data-api/rotate-jwt", async ({ params, set }) => {
+    const row = sqlite
+      .prepare("SELECT * FROM instances WHERE id = ? AND status != 'deleted'")
+      .get(params.id) as InstanceRow | undefined;
+    if (!row) {
+      set.status = 404;
+      return { error: "Instance not found" };
+    }
+    const jwtSecret = generateStrongPassword(32);
+    const jwtSecretEnc = encryptSecret(jwtSecret);
+    sqlite
+      .prepare("UPDATE instances SET data_api_jwt_secret_enc = ? WHERE id = ?")
+      .run(jwtSecretEnc, row.id);
+    await evictSqlPool(row.id);
+    logAudit("data_api_jwt_rotate", { db_name: row.db_name }, row.id);
+    return { ok: true, jwtSecret };
+  })
+  .post("/:id/data-api/grant-public", async ({ params, set }) => {
+    const row = sqlite
+      .prepare("SELECT * FROM instances WHERE id = ? AND status != 'deleted'")
+      .get(params.id) as InstanceRow | undefined;
+    if (!row) {
+      set.status = 404;
+      return { error: "Instance not found" };
+    }
+    if (isExternalPrimary(row)) {
+      set.status = 400;
+      return { error: "Auto-grant is only available for local Tusk databases" };
+    }
+    try {
+      await grantPublicSchemaForDataApi(row);
+      logAudit("data_api_grant_public", { db_name: row.db_name }, row.id);
+      return { ok: true, roles: getDataApiRoleNames(row.db_name) };
+    } catch (err) {
+      set.status = 400;
+      return { error: err instanceof Error ? err.message : String(err) };
+    }
   })
   .get("/:id/tables", async ({ params, set }) => {
     const row = sqlite

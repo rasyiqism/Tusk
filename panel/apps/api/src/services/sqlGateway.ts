@@ -77,7 +77,7 @@ export function getSqlTargetUrl(instance: InstanceRow): string {
   return url.toString();
 }
 
-function getPooledClient(instance: InstanceRow): ReturnType<typeof postgres> {
+export function getPooledClient(instance: InstanceRow): ReturnType<typeof postgres> {
   const targetUrl = getSqlTargetUrl(instance);
   const existing = poolCache.get(instance.id);
   if (existing && existing.url === targetUrl) {

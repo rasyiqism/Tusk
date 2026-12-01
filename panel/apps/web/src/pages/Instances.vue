@@ -11,6 +11,7 @@ import ConnectionSheet from "../components/ConnectionSheet.vue";
 import TuningSheet from "../components/TuningSheet.vue";
 import MigrateSheet from "../components/MigrateSheet.vue";
 import Layer2Sheet from "../components/Layer2Sheet.vue";
+import DataApiSheet from "../components/DataApiSheet.vue";
 import TableSkeleton from "../components/TableSkeleton.vue";
 
 interface InstanceItem {
@@ -86,6 +87,9 @@ const migrateInst = ref<InstanceItem | null>(null);
 
 const layer2SheetOpen = ref(false);
 const layer2Inst = ref<InstanceItem | null>(null);
+
+const dataApiSheetOpen = ref(false);
+const dataApiInst = ref<InstanceItem | null>(null);
 
 const confirmAction = ref<{
   title: string;
@@ -500,6 +504,14 @@ onMounted(load);
                   <AppIcon name="sliders" size="sm" />
                 </button>
                 <button
+                  @click="dataApiInst = inst; dataApiSheetOpen = true"
+                  aria-label="Client Data API"
+                  title="Client Data API (Web / Tauri)"
+                  class="inline-flex min-h-[38px] min-w-[38px] sm:min-h-0 sm:min-w-0 items-center justify-center rounded-lg p-2 sm:p-1.5 text-sky-600 transition active:scale-95 hover:bg-neutral-100"
+                >
+                  <AppIcon name="code" size="sm" />
+                </button>
+                <button
                   @click="layer2Inst = inst; layer2SheetOpen = true"
                   aria-label="Layer 2 & Failover"
                   title="Layer 2 & Failover"
@@ -567,6 +579,7 @@ onMounted(load);
     <TuningSheet v-model="tuningSheetOpen" :instance="tuningInst" @saved="load" />
     <MigrateSheet v-model="migrateSheetOpen" :instance="migrateInst" @completed="load" />
     <Layer2Sheet v-model="layer2SheetOpen" :instance="layer2Inst" @updated="load" />
+    <DataApiSheet v-model="dataApiSheetOpen" :instance="dataApiInst" @saved="load" />
 
     <BottomSheet v-model="cloneSheetOpen" :title="`Clone · ${cloneTargetInst?.db_name || ''}`">
       <div class="space-y-3">

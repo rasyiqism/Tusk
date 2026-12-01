@@ -12,6 +12,7 @@ docs/.vitepress/cache/
 panel/apps/web/dist/
 panel/apps/api/public/
 panel/apps/api/data/
+panel/data/
 *.sqlite
 *.sqlite-wal
 *.sqlite-shm
