@@ -104,11 +104,11 @@ Tusk/
    ./scripts/init-secrets.sh
    ```
    *(You will be prompted to confirm overwriting if `.env` already exists; review `PUBLIC_DB_HOST` and optional `S3_*` settings in `.env`.)*
-3. **Build and launch the stack:**
+3. **Launch the stack using prebuilt multi-arch GHCR images (zero VPS build overhead):**
    ```bash
-   docker compose up -d --build
+   docker compose up -d
    ```
-   *(Or use the prebuilt multi-arch GHCR image: `PANEL_IMAGE=ghcr.io/rasyiqism/tusk:latest docker compose up -d`)*
+   *(For local development or building from source: `docker compose -f docker-compose.yml -f docker-compose.dev.yml up -d --build`)*
 4. **Access the control panel:**
    Open `http://127.0.0.1:4310` on the host (bound safely to loopback by default; route externally via HTTPS reverse proxy such as Traefik, Caddy, or Dokploy).
 

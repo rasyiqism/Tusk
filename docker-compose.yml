@@ -42,7 +42,8 @@ services:
       - pg_internal
 
   pgbouncer:
-    build: ./pgbouncer
+    image: ${PGBOUNCER_IMAGE:-ghcr.io/rasyiqism/tusk-pgbouncer:latest}
+    pull_policy: always
     restart: unless-stopped
     stop_grace_period: 15s
     depends_on:
@@ -109,8 +110,8 @@ services:
       - pg_internal
 
   pg-panel:
-    image: ${PANEL_IMAGE:-tusk-pg-panel:local}
-    build: ./panel
+    image: ${PANEL_IMAGE:-ghcr.io/rasyiqism/tusk:latest}
+    pull_policy: always
     restart: unless-stopped
     stop_grace_period: 30s
     depends_on:

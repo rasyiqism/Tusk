@@ -1,0 +1,9 @@
+services:
+  pgbouncer:
+    build: ./pgbouncer
+    pull_policy: never
+
+  pg-panel:
+    image: tusk-pg-panel:local
+    build: ./panel
+    pull_policy: never

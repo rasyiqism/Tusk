@@ -76,7 +76,20 @@ jobs:
             type=sha,prefix=sha-
             type=raw,value=latest,enable={{is_default_branch}}
 
-      - name: Build and push Docker image
+      - name: Extract PgBouncer Docker metadata
+        id: meta_pgbouncer
+        uses: docker/metadata-action@v5
+        with:
+          images: ${{ env.REGISTRY }}/${{ steps.repo.outputs.image_name }}-pgbouncer
+          tags: |
+            type=semver,pattern={{version}}
+            type=semver,pattern=v{{version}}
+            type=semver,pattern={{major}}.{{minor}}
+            type=ref,event=branch
+            type=sha,prefix=sha-
+            type=raw,value=latest,enable={{is_default_branch}}
+
+      - name: Build and push Panel Docker image
         uses: docker/build-push-action@v6
         with:
           context: ./panel
@@ -85,8 +98,20 @@ jobs:
           push: true
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
+          cache-from: type=gha,scope=panel
+          cache-to: type=gha,scope=panel,mode=max
+
+      - name: Build and push PgBouncer Docker image
+        uses: docker/build-push-action@v6
+        with:
+          context: ./pgbouncer
+          file: ./pgbouncer/Dockerfile
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: ${{ steps.meta_pgbouncer.outputs.tags }}
+          labels: ${{ steps.meta_pgbouncer.outputs.labels }}
+          cache-from: type=gha,scope=pgbouncer
+          cache-to: type=gha,scope=pgbouncer,mode=max
 
   release:
     name: Create GitHub Release
