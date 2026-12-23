@@ -70,27 +70,34 @@ export async function runAutomatedRestoreTest(): Promise<{
         stderr: "pipe",
       });
 
-      const [decExit, listExit] = await Promise.all([decProc.exited, listProc.exited]);
+      const [decExit, listExit, decErr, listErr, listOut] = await Promise.all([
+        decProc.exited,
+        listProc.exited,
+        new Response(decProc.stderr).text(),
+        new Response(listProc.stderr).text(),
+        new Response(listProc.stdout).text(),
+      ]);
       if (decExit !== 0) {
-        const decErr = await new Response(decProc.stderr).text();
         throw new Error(`OpenSSL decryption failed: ${decErr}`);
       }
       if (listExit !== 0) {
-        const listErr = await new Response(listProc.stderr).text();
         throw new Error(`pg_restore TOC inspection failed: ${listErr}`);
       }
-      tocOutput = await new Response(listProc.stdout).text();
+      tocOutput = listOut;
     } else {
       const listProc = Bun.spawn(["pg_restore", "--list", tempFile], {
         stdout: "pipe",
         stderr: "pipe",
       });
-      const listExit = await listProc.exited;
+      const [listExit, listErr, listOut] = await Promise.all([
+        listProc.exited,
+        new Response(listProc.stderr).text(),
+        new Response(listProc.stdout).text(),
+      ]);
       if (listExit !== 0) {
-        const listErr = await new Response(listProc.stderr).text();
         throw new Error(`pg_restore TOC inspection failed: ${listErr}`);
       }
-      tocOutput = await new Response(listProc.stdout).text();
+      tocOutput = listOut;
     }
 
     const tableMatches = tocOutput.match(/;\s+\d+\s+\d+\s+TABLE\s+/g) || [];

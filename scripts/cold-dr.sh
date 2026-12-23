@@ -23,7 +23,8 @@ if [[ ! -f "$DUMP_FILE" ]]; then
   exit 1
 fi
 
-echo "[Cold-DR] Decrypting and restoring $DUMP_FILE to $TARGET_URL..."
+REDACTED_URL="$(printf '%s' "$TARGET_URL" | sed -E 's|(://[^:/@]+):[^@]+@|\1:***@|')"
+echo "[Cold-DR] Decrypting and restoring $DUMP_FILE to $REDACTED_URL..."
 openssl enc -d -aes-256-cbc -pbkdf2 -pass env:BACKUP_ENCRYPTION_KEY -in "$DUMP_FILE" \
   | pg_restore --clean --if-exists --no-owner -d "$TARGET_URL"
 

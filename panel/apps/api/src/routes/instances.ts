@@ -694,6 +694,10 @@ export const instanceRoutes = new Elysia({ prefix: "/instances" })
       set.status = 404;
       return { error: "Instance not found" };
     }
+    if (isExternalPrimary(row)) {
+      set.status = 400;
+      return { error: "Cannot reset local role password while an external node is Primary" };
+    }
 
     const newPassword = generateStrongPassword(20);
     await resetRolePassword(row.db_username, newPassword);
@@ -718,6 +722,10 @@ export const instanceRoutes = new Elysia({ prefix: "/instances" })
       set.status = 404;
       return { error: "Active instance not found" };
     }
+    if (isExternalPrimary(row)) {
+      set.status = 400;
+      return { error: "Cannot pause local standby while an external node is Primary" };
+    }
     await pauseSharedDatabase(row.db_name, row.db_username);
     sqlite.prepare("UPDATE instances SET status = 'paused' WHERE id = ?").run(row.id);
     await evictSqlPool(row.id);
@@ -731,6 +739,10 @@ export const instanceRoutes = new Elysia({ prefix: "/instances" })
     if (!row) {
       set.status = 404;
       return { error: "Paused instance not found" };
+    }
+    if (isExternalPrimary(row)) {
+      set.status = 400;
+      return { error: "Cannot resume local standby while an external node is Primary" };
     }
     await resumeSharedDatabase(row.db_name, row.db_username);
     sqlite.prepare("UPDATE instances SET status = 'active' WHERE id = ?").run(row.id);
@@ -761,6 +773,10 @@ export const instanceRoutes = new Elysia({ prefix: "/instances" })
       if (!source) {
         set.status = 404;
         return { error: "Source instance not found" };
+      }
+      if (isExternalPrimary(source)) {
+        set.status = 400;
+        return { error: "Cannot clone local standby while an external node is Primary" };
       }
 
       try {

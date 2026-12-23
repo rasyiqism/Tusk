@@ -87,11 +87,20 @@ async function confirmKillPid() {
   killing.value = true;
   killPidTarget.value = null;
   try {
-    await api.api.monitor["kill-pid"].post({
+    const res = await api.api.monitor["kill-pid"].post({
       pid,
     });
+    if (res.error || (res.data && "error" in res.data && res.data.error)) {
+      const msg =
+        (res.data && "error" in res.data && String(res.data.error)) ||
+        "Failed to terminate backend PID";
+      toast.error(msg);
+      return;
+    }
     toast.success(`PID ${pid} terminated`);
     await load();
+  } catch {
+    toast.error(`Failed to terminate PID ${pid}`);
   } finally {
     killing.value = false;
   }

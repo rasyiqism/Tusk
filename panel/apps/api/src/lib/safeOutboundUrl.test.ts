@@ -14,6 +14,9 @@ describe("anti-SSRF & proxy IP guardrails", () => {
     expect(await isSafeOutboundUrl("http://127.0.0.1:8080/hook")).toBe(false);
     expect(await isSafeOutboundUrl("http://169.254.169.254/latest/meta-data")).toBe(false);
     expect(await isSafeOutboundUrl("http://10.0.0.5/internal")).toBe(false);
+    expect(await isSafeOutboundUrl("http://[::ffff:127.0.0.1]/admin")).toBe(false);
+    expect(await isSafeOutboundUrl("http://[::ffff:169.254.169.254]/latest/meta-data")).toBe(false);
+    expect(await isSafeOutboundUrl("http://[::ffff:10.0.0.1]/internal")).toBe(false);
     expect(await isSafeOutboundUrl("file:///etc/passwd")).toBe(false);
     await expect(safeOutboundFetch("http://127.0.0.1/admin")).rejects.toThrow();
   });

@@ -123,12 +123,17 @@ export async function streamPgDumpToTarget(
     stderr: "pipe",
   });
 
-  const [dumpExit, restoreExit] = await Promise.all([dumpProc.exited, restoreProc.exited]);
+  const [dumpExit, restoreExit, dumpErr, restoreErr] = await Promise.all([
+    dumpProc.exited,
+    restoreProc.exited,
+    new Response(dumpProc.stderr).text(),
+    new Response(restoreProc.stderr).text(),
+  ]);
   if (dumpExit !== 0) {
-    throw new Error(`pg_dump error: ${await new Response(dumpProc.stderr).text()}`);
+    throw new Error(`pg_dump error: ${dumpErr}`);
   }
   if (restoreExit !== 0) {
-    throw new Error(`pg_restore error: ${await new Response(restoreProc.stderr).text()}`);
+    throw new Error(`pg_restore error: ${restoreErr}`);
   }
 }
 

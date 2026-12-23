@@ -350,18 +350,26 @@ async function executeBackupJob(
         }
       );
 
-      const [dumpExit, encExit] = await Promise.all([dumpProc.exited, encProc.exited]);
+      const [dumpExit, encExit, dumpErr, encErr] = await Promise.all([
+        dumpProc.exited,
+        encProc.exited,
+        new Response(dumpProc.stderr).text(),
+        new Response(encProc.stderr).text(),
+      ]);
       if (dumpExit !== 0) {
-        throw new Error(await new Response(dumpProc.stderr).text());
+        throw new Error(dumpErr);
       }
       if (encExit !== 0) {
-        throw new Error(await new Response(encProc.stderr).text());
+        throw new Error(encErr);
       }
     } else {
-      await streamToFile(dumpProc.stdout, localFile);
-      const dumpExit = await dumpProc.exited;
+      const [, dumpExit, dumpErr] = await Promise.all([
+        streamToFile(dumpProc.stdout, localFile),
+        dumpProc.exited,
+        new Response(dumpProc.stderr).text(),
+      ]);
       if (dumpExit !== 0) {
-        throw new Error(await new Response(dumpProc.stderr).text());
+        throw new Error(dumpErr);
       }
     }
 
@@ -563,16 +571,25 @@ export async function restoreBackupById(backupId: string): Promise<void> {
           { stdin: decProc.stdout, stderr: "pipe" }
         );
 
-        const [decExit, resExit] = await Promise.all([decProc.exited, restoreProc.exited]);
-        if (decExit !== 0) throw new Error(await new Response(decProc.stderr).text());
-        if (resExit !== 0) throw new Error(await new Response(restoreProc.stderr).text());
+        const [decExit, resExit, decErr, resErr] = await Promise.all([
+          decProc.exited,
+          restoreProc.exited,
+          new Response(decProc.stderr).text(),
+          new Response(restoreProc.stderr).text(),
+        ]);
+        if (decExit !== 0) throw new Error(decErr);
+        if (resExit !== 0) throw new Error(resErr);
       } else {
         const restoreProc = Bun.spawn(
           ["pg_restore", "--clean", "--if-exists", "--no-owner", `--role=${targetRole}`, "-d", dbUrl, tempFile],
           { stderr: "pipe" }
         );
-        if ((await restoreProc.exited) !== 0) {
-          throw new Error(await new Response(restoreProc.stderr).text());
+        const [resExit, resErr] = await Promise.all([
+          restoreProc.exited,
+          new Response(restoreProc.stderr).text(),
+        ]);
+        if (resExit !== 0) {
+          throw new Error(resErr);
         }
       }
 

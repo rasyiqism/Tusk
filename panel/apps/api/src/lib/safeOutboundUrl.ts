@@ -23,6 +23,14 @@ function isPrivateIpv6(addr: string): boolean {
   if (low.startsWith('::ffff:')) {
     const mapped = low.slice(7);
     if (isIP(mapped) === 4) return isPrivateIpv4(mapped);
+    // WHATWG URL parser normalizes ::ffff:127.0.0.1 to ::ffff:7f00:1
+    const hexMatch = /^([0-9a-f]{1,4}):([0-9a-f]{1,4})$/.exec(mapped);
+    if (hexMatch) {
+      const hi = parseInt(hexMatch[1], 16);
+      const lo = parseInt(hexMatch[2], 16);
+      const ipv4 = `${(hi >> 8) & 0xff}.${hi & 0xff}.${(lo >> 8) & 0xff}.${lo & 0xff}`;
+      return isPrivateIpv4(ipv4);
+    }
   }
   if (low.startsWith('2002:') || low.startsWith('64:ff9b:')) return true; // 6to4 & NAT64 transition ranges
   return false;

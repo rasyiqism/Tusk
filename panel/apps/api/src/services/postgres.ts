@@ -300,14 +300,17 @@ export async function cloneSharedDatabase(
       { stdin: dumpProc.stdout, stdout: "pipe", stderr: "pipe" }
     );
 
-    const [dumpExit, restoreExit] = await Promise.all([dumpProc.exited, restoreProc.exited]);
+    const [dumpExit, restoreExit, dumpErr, restoreErr] = await Promise.all([
+      dumpProc.exited,
+      restoreProc.exited,
+      new Response(dumpProc.stderr).text(),
+      new Response(restoreProc.stderr).text(),
+    ]);
     if (dumpExit !== 0) {
-      const err = await new Response(dumpProc.stderr).text();
-      throw new Error(`pg_dump failed during clone: ${err}`);
+      throw new Error(`pg_dump failed during clone: ${dumpErr}`);
     }
     if (restoreExit !== 0) {
-      const err = await new Response(restoreProc.stderr).text();
-      throw new Error(`pg_restore failed during clone: ${err}`);
+      throw new Error(`pg_restore failed during clone: ${restoreErr}`);
     }
   } catch (err) {
     // Cleanup target DB and role if clone failed mid-stream

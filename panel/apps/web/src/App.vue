@@ -10,6 +10,7 @@ const router = useRouter();
 const authenticated = ref(false);
 const totpRequired = ref(false);
 const checking = ref(true);
+const authCheckError = ref("");
 const loggingIn = ref(false);
 const password = ref("");
 const totpCode = ref("");
@@ -28,32 +29,53 @@ const navItems = [
 
 async function checkAuth() {
   checking.value = true;
-  const res = await api.api.auth.me.get();
-  authenticated.value = Boolean(res.data?.authenticated);
-  totpRequired.value = Boolean(res.data?.totpRequired);
-  checking.value = false;
+  authCheckError.value = "";
+  try {
+    const res = await api.api.auth.me.get();
+    if (res.error) {
+      authCheckError.value = "Unable to reach Tusk API. Please try again.";
+      authenticated.value = false;
+      return;
+    }
+    authenticated.value = Boolean(res.data?.authenticated);
+    totpRequired.value = Boolean(res.data?.totpRequired);
+  } catch {
+    authCheckError.value = "Unable to reach Tusk API. Check your connection and retry.";
+    authenticated.value = false;
+  } finally {
+    checking.value = false;
+  }
 }
 
 async function login() {
   if (loggingIn.value || !password.value) return;
   loginError.value = "";
   loggingIn.value = true;
-  const res = await api.api.auth.login.post({
-    password: password.value,
-    totpCode: totpRequired.value ? totpCode.value : undefined,
-  });
-  loggingIn.value = false;
-  if (res.data?.ok) {
-    authenticated.value = true;
-    password.value = "";
-    totpCode.value = "";
-  } else {
-    loginError.value = res.data?.error || "Invalid password or 2FA code";
+  try {
+    const res = await api.api.auth.login.post({
+      password: password.value,
+      totpCode: totpRequired.value ? totpCode.value : undefined,
+    });
+    if (res.data?.ok) {
+      authenticated.value = true;
+      password.value = "";
+      totpCode.value = "";
+    } else {
+      loginError.value = res.data?.error || "Invalid password or 2FA code";
+    }
+  } catch {
+    loginError.value = "Connection error while signing in. Please try again.";
+  } finally {
+    loggingIn.value = false;
   }
 }
 
 async function logout() {
-  await api.api.auth.logout.post();
+  try {
+    await api.api.auth.logout.post();
+  } catch {
+    // Re-check auth state below even if logout request failed
+  }
   await checkAuth();
 }
 
@@ -68,6 +90,19 @@ onMounted(checkAuth);
   <div v-if="checking" class="flex min-h-screen items-center justify-center bg-neutral-50 text-sm text-neutral-600">
     <AppIcon name="spinner" size="md" class="animate-spin mr-2" />
     <span>Loading...</span>
+  </div>
+
+  <div v-else-if="authCheckError" class="flex min-h-screen items-center justify-center bg-neutral-50 px-4">
+    <div class="w-full max-w-sm space-y-4 rounded-2xl border border-neutral-200 bg-white p-6 text-center shadow-sm">
+      <p class="text-sm font-medium text-neutral-800">{{ authCheckError }}</p>
+      <button
+        type="button"
+        @click="checkAuth"
+        class="inline-flex items-center justify-center rounded-xl bg-emerald-600 px-4 py-2 text-sm font-semibold text-white hover:bg-emerald-700"
+      >
+        Retry
+      </button>
+    </div>
   </div>
 
   <div v-else-if="!authenticated" class="flex min-h-screen items-center justify-center bg-neutral-50 px-4">

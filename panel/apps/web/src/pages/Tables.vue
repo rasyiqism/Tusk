@@ -80,7 +80,10 @@ async function loadTables() {
   }
 }
 
+let selectTableSeq = 0;
+
 async function selectTable(t: TableItem) {
+  const reqId = ++selectTableSeq;
   selectedTable.value = t;
   loadingDetail.value = true;
   try {
@@ -88,6 +91,7 @@ async function selectTable(t: TableItem) {
       api.api.instances({ id: instanceId.value }).tables({ schema: t.schema_name })({ table: t.table_name }).columns.get(),
       api.api.instances({ id: instanceId.value }).tables({ schema: t.schema_name })({ table: t.table_name }).preview.get(),
     ]);
+    if (reqId !== selectTableSeq) return;
     columns.value =
       colRes.data && "columns" in colRes.data && colRes.data.columns
         ? (colRes.data.columns as ColumnItem[])
@@ -97,7 +101,9 @@ async function selectTable(t: TableItem) {
         ? (rowRes.data.rows as Record<string, unknown>[])
         : [];
   } finally {
-    loadingDetail.value = false;
+    if (reqId === selectTableSeq) {
+      loadingDetail.value = false;
+    }
   }
 }
 

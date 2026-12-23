@@ -111,11 +111,19 @@ async function load() {
   }
 }
 
+let rangeSeq = 0;
+
 async function setRange(r: "24h" | "7d") {
+  const reqId = ++rangeSeq;
   historyRange.value = r;
-  const hRes = await api.api.monitor.history.get({ query: { range: r } });
-  if (hRes.data && "samples" in hRes.data && Array.isArray(hRes.data.samples)) {
-    history.value = hRes.data.samples as MetricSample[];
+  try {
+    const hRes = await api.api.monitor.history.get({ query: { range: r } });
+    if (reqId !== rangeSeq) return;
+    if (hRes.data && "samples" in hRes.data && Array.isArray(hRes.data.samples)) {
+      history.value = hRes.data.samples as MetricSample[];
+    }
+  } catch {
+    // Keep existing chart data if transient network error occurs
   }
 }
 
