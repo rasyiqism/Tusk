@@ -1,11 +1,21 @@
 services:
   postgres:
-    image: postgres:17-alpine
+    image: ${POSTGRES_IMAGE:-ghcr.io/rasyiqism/tusk-postgres:latest}
+    pull_policy: always
     restart: unless-stopped
     environment:
       POSTGRES_USER: postgres
       POSTGRES_PASSWORD: ${PG_SUPERUSER_PASSWORD:?Set PG_SUPERUSER_PASSWORD in Dokploy Environment or .env}
       PGBOUNCER_AUTH_PASSWORD: ${PGBOUNCER_AUTH_PASSWORD:-pgbouncer_auth_default_change_me}
+      WALG_S3_PREFIX: ${WALG_S3_PREFIX:-}
+      AWS_ENDPOINT: ${S3_ENDPOINT:-}
+      AWS_REGION: ${S3_REGION:-us-east-1}
+      AWS_ACCESS_KEY_ID: ${S3_ACCESS_KEY_ID:-}
+      AWS_SECRET_ACCESS_KEY: ${S3_SECRET_ACCESS_KEY:-}
+      WALG_S3_FORCE_PATH_STYLE: ${WALG_S3_FORCE_PATH_STYLE:-true}
+      WALG_COMPRESSION_METHOD: ${WALG_COMPRESSION_METHOD:-lz4}
+      WALG_LIBSODIUM_KEY: ${WALG_LIBSODIUM_KEY:-}
+      PITR_RETENTION_DAYS: ${PITR_RETENTION_DAYS:-7}
     command:
       - "postgres"
       - "-c"
@@ -28,6 +38,14 @@ services:
       - "work_mem=${PG_WORK_MEM:-4MB}"
       - "-c"
       - "maintenance_work_mem=${PG_MAINTENANCE_WORK_MEM:-64MB}"
+      - "-c"
+      - "wal_level=replica"
+      - "-c"
+      - "archive_mode=${PITR_ARCHIVE_MODE:-on}"
+      - "-c"
+      - "archive_timeout=${PITR_ARCHIVE_TIMEOUT:-60}"
+      - "-c"
+      - "archive_command=/bin/sh -c 'if [ -n \"$$WALG_S3_PREFIX\" ] && [ -n \"$$AWS_ACCESS_KEY_ID\" ] && [ -n \"$$AWS_SECRET_ACCESS_KEY\" ]; then exec /usr/local/bin/wal-g wal-push \"$$1\"; fi; exit 0' -- %p"
     volumes:
       - pg_shared_data:/var/lib/postgresql/data
       - ./scripts/init-auth-query.sh:/docker-entrypoint-initdb.d/01-init.sh:ro

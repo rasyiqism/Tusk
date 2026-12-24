@@ -3,7 +3,7 @@ import type { Database } from "bun:sqlite";
 import { mkdirSync, readdirSync, rmSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { sqlite, type BackupRow, type InstanceRow, logAudit } from "../db/schema";
-import { sendAlert } from "./alert";
+import { getPanelSettings, getRuntimeSecretsConfig, sendAlert } from "./alert";
 import { assertPgIdentifier } from "../lib/crypto";
 import { emitJobLog, finishJobLog, initJobLog, subscribeJobLog } from "../lib/jobStream";
 import { syncInstanceLayer2 } from "./layer2";
@@ -137,19 +137,35 @@ export async function reconcileInterruptedJobsOnStartup(options?: {
 }
 
 export function getS3Client(): S3Client | null {
-  const endpoint = process.env.S3_ENDPOINT;
-  const bucket = process.env.S3_BUCKET;
-  const accessKeyId = process.env.S3_ACCESS_KEY_ID;
-  const secretAccessKey = process.env.S3_SECRET_ACCESS_KEY;
+  const settings = getPanelSettings();
+  const secrets = getRuntimeSecretsConfig();
+  const endpoint = settings.s3_endpoint;
+  const bucket = settings.s3_bucket;
+  const accessKeyId = settings.s3_access_key_id;
+  const secretAccessKey = secrets.s3_secret_access_key;
   if (!endpoint || !bucket || !accessKeyId || !secretAccessKey) return null;
 
   return new S3Client({
     endpoint,
     bucket,
-    region: process.env.S3_REGION || "us-east-1",
+    region: settings.s3_region || "us-east-1",
     accessKeyId,
     secretAccessKey,
   });
+}
+
+export async function testS3Connection(): Promise<{ ok: boolean; bucket: string; endpoint: string }> {
+  const settings = getPanelSettings();
+  const s3 = getS3Client();
+  if (!s3) {
+    throw new Error("S3 is not fully configured (endpoint, bucket, access key, and secret key required).");
+  }
+  await s3.exists("__tusk_health_probe__");
+  return {
+    ok: true,
+    bucket: settings.s3_bucket,
+    endpoint: settings.s3_endpoint,
+  };
 }
 
 export async function streamToFile(

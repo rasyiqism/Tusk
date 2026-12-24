@@ -89,6 +89,19 @@ jobs:
             type=sha,prefix=sha-
             type=raw,value=latest,enable={{is_default_branch}}
 
+      - name: Extract Postgres (PITR) Docker metadata
+        id: meta_postgres
+        uses: docker/metadata-action@v5
+        with:
+          images: ${{ env.REGISTRY }}/${{ steps.repo.outputs.image_name }}-postgres
+          tags: |
+            type=semver,pattern={{version}}
+            type=semver,pattern=v{{version}}
+            type=semver,pattern={{major}}.{{minor}}
+            type=ref,event=branch
+            type=sha,prefix=sha-
+            type=raw,value=latest,enable={{is_default_branch}}
+
       - name: Build and push Panel Docker image
         uses: docker/build-push-action@v6
         with:
@@ -112,6 +125,18 @@ jobs:
           labels: ${{ steps.meta_pgbouncer.outputs.labels }}
           cache-from: type=gha,scope=pgbouncer
           cache-to: type=gha,scope=pgbouncer,mode=max
+
+      - name: Build and push Postgres (PITR) Docker image
+        uses: docker/build-push-action@v6
+        with:
+          context: ./postgres
+          file: ./postgres/Dockerfile
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: ${{ steps.meta_postgres.outputs.tags }}
+          labels: ${{ steps.meta_postgres.outputs.labels }}
+          cache-from: type=gha,scope=postgres
+          cache-to: type=gha,scope=postgres,mode=max
 
   release:
     name: Create GitHub Release

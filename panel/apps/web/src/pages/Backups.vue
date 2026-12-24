@@ -307,7 +307,7 @@ onBeforeUnmount(() => {
           </span>
         </template>
         <span v-else class="text-[11px] text-neutral-500">
-          Enable optionally via <code class="font-mono">docker-compose.pitr.yml</code>
+          Set <code class="font-mono">WALG_S3_PREFIX</code> and S3 credentials to start archiving
         </span>
       </div>
 

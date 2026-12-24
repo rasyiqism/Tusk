@@ -1,4 +1,8 @@
 services:
+  postgres:
+    build: ./postgres
+    pull_policy: never
+
   pgbouncer:
     build: ./pgbouncer
     pull_policy: never

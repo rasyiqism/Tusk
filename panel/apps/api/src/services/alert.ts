@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 import { sqlite } from "../db/schema";
+import { decryptSecret } from "../lib/crypto";
 import { isSafeOutboundHost, safeOutboundFetch } from "../lib/safeOutboundUrl";
 
 export interface PanelSettings {
@@ -9,9 +10,26 @@ export interface PanelSettings {
   ram_alert_pct: number;
   public_db_host: string;
   ssl_mode: "require" | "prefer" | "disable";
+  allow_internal_urls: boolean;
+  s3_endpoint: string;
+  s3_bucket: string;
+  s3_region: string;
+  s3_access_key_id: string;
+  s3_secret_configured: boolean;
+  smtp_host: string;
+  smtp_port: number;
+  smtp_user: string;
+  smtp_from: string;
+  smtp_to: string;
+  smtp_pass_configured: boolean;
 }
 
-export function getPanelSettings(): PanelSettings {
+export interface RuntimeSecretsConfig {
+  s3_secret_access_key: string;
+  smtp_pass: string;
+}
+
+function readSettingsMap(): Map<string, unknown> {
   const rows = sqlite.prepare("SELECT key, value_json FROM settings").all() as Array<{
     key: string;
     value_json: string;
@@ -24,10 +42,47 @@ export function getPanelSettings(): PanelSettings {
       // ignore malformed
     }
   }
+  return map;
+}
+
+function safeDecryptSetting(raw: unknown): string {
+  if (typeof raw !== "string" || !raw) return "";
+  try {
+    return decryptSecret(raw);
+  } catch {
+    return "";
+  }
+}
+
+export function getRuntimeSecretsConfig(): RuntimeSecretsConfig {
+  const map = readSettingsMap();
+  const dbS3Secret = safeDecryptSetting(map.get("s3_secret_access_key_enc"));
+  const dbSmtpPass = safeDecryptSetting(map.get("smtp_pass_enc"));
+
+  return {
+    s3_secret_access_key: dbS3Secret || process.env.S3_SECRET_ACCESS_KEY || "",
+    smtp_pass: dbSmtpPass || process.env.SMTP_PASS || "",
+  };
+}
+
+export function getPanelSettings(): PanelSettings {
+  const map = readSettingsMap();
+  const secrets = getRuntimeSecretsConfig();
 
   const rawSsl = String(map.get("ssl_mode") ?? "require");
   const sslMode =
     rawSsl === "disable" || rawSsl === "prefer" || rawSsl === "require" ? rawSsl : "require";
+
+  const envAllowInternal =
+    process.env.ALLOW_INTERNAL_URLS === "true" || process.env.ALLOW_INTERNAL_WEBHOOKS === "true";
+  const allowInternalUrls = map.has("allow_internal_urls")
+    ? Boolean(map.get("allow_internal_urls"))
+    : envAllowInternal;
+
+  const rawSmtpPort = Number(map.get("smtp_port") ?? process.env.SMTP_PORT ?? 587);
+  const smtpPort = Number.isInteger(rawSmtpPort) && rawSmtpPort > 0 && rawSmtpPort <= 65535
+    ? rawSmtpPort
+    : 587;
 
   return {
     ntfy_url: String(map.get("ntfy_url") ?? process.env.NTFY_URL ?? ""),
@@ -38,6 +93,18 @@ export function getPanelSettings(): PanelSettings {
     ram_alert_pct: Number(map.get("ram_alert_pct") ?? 90),
     public_db_host: String(map.get("public_db_host") ?? process.env.PUBLIC_DB_HOST ?? "localhost"),
     ssl_mode: sslMode,
+    allow_internal_urls: allowInternalUrls,
+    s3_endpoint: String(map.get("s3_endpoint") ?? process.env.S3_ENDPOINT ?? ""),
+    s3_bucket: String(map.get("s3_bucket") ?? process.env.S3_BUCKET ?? ""),
+    s3_region: String(map.get("s3_region") ?? process.env.S3_REGION ?? "us-east-1"),
+    s3_access_key_id: String(map.get("s3_access_key_id") ?? process.env.S3_ACCESS_KEY_ID ?? ""),
+    s3_secret_configured: Boolean(secrets.s3_secret_access_key),
+    smtp_host: String(map.get("smtp_host") ?? process.env.SMTP_HOST ?? ""),
+    smtp_port: smtpPort,
+    smtp_user: String(map.get("smtp_user") ?? process.env.SMTP_USER ?? ""),
+    smtp_from: String(map.get("smtp_from") ?? process.env.SMTP_FROM ?? ""),
+    smtp_to: String(map.get("smtp_to") ?? process.env.SMTP_TO ?? ""),
+    smtp_pass_configured: Boolean(secrets.smtp_pass),
   };
 }
 
@@ -60,8 +127,7 @@ export async function sendAlert(
   let sent = 0;
 
   const tasks: Promise<void>[] = [];
-  const allowInternal =
-    process.env.ALLOW_INTERNAL_URLS === "true" || process.env.ALLOW_INTERNAL_WEBHOOKS === "true";
+  const allowInternal = settings.allow_internal_urls;
 
   if (ntfyUrl) {
     const fetcher = allowInternal ? fetch : safeOutboundFetch;
@@ -108,8 +174,8 @@ export async function sendAlert(
     );
   }
 
-  if (process.env.SMTP_HOST && process.env.SMTP_TO) {
-    const hostOk = allowInternal || (await isSafeOutboundHost(process.env.SMTP_HOST));
+  if (settings.smtp_host && settings.smtp_to) {
+    const hostOk = allowInternal || (await isSafeOutboundHost(settings.smtp_host));
     if (!hostOk) {
       errors.push("smtp: SMTP_HOST blocked by SSRF policy");
     } else {
@@ -137,12 +203,14 @@ function sanitizeHeader(val: string): string {
 }
 
 async function sendSmtpAlert(subject: string, body: string) {
-  const host = process.env.SMTP_HOST!;
-  const port = Number(process.env.SMTP_PORT || 587);
-  const from = sanitizeHeader(process.env.SMTP_FROM || process.env.SMTP_USER || "pg-panel@localhost");
-  const to = sanitizeHeader(process.env.SMTP_TO!);
-  const user = process.env.SMTP_USER || "";
-  const pass = process.env.SMTP_PASS || "";
+  const settings = getPanelSettings();
+  const secrets = getRuntimeSecretsConfig();
+  const host = settings.smtp_host;
+  const port = settings.smtp_port;
+  const from = sanitizeHeader(settings.smtp_from || settings.smtp_user || "pg-panel@localhost");
+  const to = sanitizeHeader(settings.smtp_to);
+  const user = settings.smtp_user;
+  const pass = secrets.smtp_pass;
 
   let recvBuffer = "";
   let pendingResolve: ((resp: string) => void) | null = null;
