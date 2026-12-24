@@ -4,7 +4,12 @@ All notable changes to **Tusk** are documented in this file.
 
 ## [Unreleased]
 
+---
+
+## [v2.7.0] - 2026-12-24
+
 ### Added
+* **Shared `runtime_config` Volume (Zero `docker.sock`):** Added `services/runtimeConfig.ts` syncing `/etc/tusk-runtime/walg.env` (`0640 root:999`) for `postgres` and `/etc/tusk-runtime/pgbouncer-tuning.ini` (`%include` under `[pgbouncer]` + live `RELOAD`) for `pgbouncer`, plus `GET`/`PUT /api/settings/pg-tuning` and `/api/settings/pgb-tuning`. Slimmed `.env` & `.env.example` to 15 pure bootstrap/infra lines.
 * **Panel-Managed S3, SMTP & Internal URL Settings:** Moved S3 backup storage, SMTP email alert settings, and the `allow_internal_urls` toggle into `Settings.vue` and `/api/settings` (secrets encrypted at rest with `AES-256-GCM` via `MASTER_KEY`, never returned in plaintext, with automatic fallback to `.env`), plus `POST /api/settings/test-s3`. Slimmed `scripts/init-secrets.sh` and `.env.example` to a minimal 6-line core `.env` (`PG_SUPERUSER_PASSWORD`, `PGBOUNCER_AUTH_PASSWORD`, `PANEL_ADMIN_PASSWORD_HASH_B64`, `MASTER_KEY`, `BACKUP_ENCRYPTION_KEY`, `PUBLIC_DB_HOST`).
 * **Built-in Point-in-Time Recovery (PITR via WAL-G):** Added `postgres/Dockerfile` (`postgres:17-bookworm` + pinned `wal-g v3.0.7`) published automatically as `ghcr.io/rasyiqism/tusk-postgres:latest` via `release-docker.yml`, integrated directly into the default `docker-compose.yml` (safe no-op `archive_command` when `WALG_S3_PREFIX` is unset), `scripts/cold-pitr.sh`, SQLite migration `v6` (`pitr_v2_7` / `pitr_basebackups`), `/api/pitr/*` endpoints (`status`, `basebackups`, `restore-command`), a PITR status strip & restore command generator in `Backups.vue`, and [docs/PITR.md](docs/PITR.md).
 
