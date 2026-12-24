@@ -318,3 +318,110 @@ export async function cloneSharedDatabase(
     throw err;
   }
 }
+
+export interface PgLiveTuning {
+  work_mem: string;
+  effective_cache_size: string;
+  maintenance_work_mem: string;
+  max_connections: number;
+  shared_buffers: string;
+  pending_restart?: boolean;
+}
+
+const PG_MEM_SIZE_REGEX = /^(\d+)(kB|MB|GB)$/;
+
+export function isValidPgMemorySize(val: string): boolean {
+  return PG_MEM_SIZE_REGEX.test(val.trim());
+}
+
+function pgMemToKb(val: string): number {
+  const m = PG_MEM_SIZE_REGEX.exec(val.trim());
+  if (!m) return -1;
+  const n = Number(m[1]);
+  if (!Number.isFinite(n) || n <= 0) return -1;
+  if (m[2] === "kB") return n;
+  if (m[2] === "MB") return n * 1024;
+  return n * 1024 * 1024;
+}
+
+function assertPgMemBounds(name: string, val: string, minKb: number, maxKb: number) {
+  if (!isValidPgMemorySize(val)) {
+    throw new Error(`${name} must match format like 4MB, 256MB, or 1GB`);
+  }
+  const kb = pgMemToKb(val);
+  if (kb < minKb || kb > maxKb) {
+    throw new Error(`${name} must be between ${minKb}kB and ${Math.round(maxKb / 1024)}MB`);
+  }
+}
+
+export async function getPgLiveTuning(): Promise<PgLiveTuning> {
+  const rows = await pgAdmin.unsafe(
+    `SELECT name, setting, unit, pending_restart
+     FROM pg_settings
+     WHERE name IN ('work_mem', 'effective_cache_size', 'maintenance_work_mem', 'max_connections', 'shared_buffers')`
+  );
+
+  const getRow = (name: string) =>
+    rows.find((r) => (r as { name?: string }).name === name) as
+      | { setting?: string; unit?: string; pending_restart?: boolean }
+      | undefined;
+
+  const formatSetting = (name: string, fallback: string): string => {
+    const row = getRow(name);
+    if (!row?.setting) return fallback;
+    const num = Number(row.setting);
+    if (!Number.isFinite(num)) return fallback;
+    if (row.unit === "8kB") {
+      const mb = Math.round((num * 8) / 1024);
+      return mb >= 1024 && mb % 1024 === 0 ? `${mb / 1024}GB` : `${Math.max(1, mb)}MB`;
+    }
+    if (row.unit === "kB") {
+      if (num >= 1024 * 1024 && num % (1024 * 1024) === 0) return `${num / (1024 * 1024)}GB`;
+      if (num >= 1024 && num % 1024 === 0) return `${num / 1024}MB`;
+      return `${num}kB`;
+    }
+    return `${row.setting}${row.unit || ""}`;
+  };
+
+  const maxConnRaw = Number(getRow("max_connections")?.setting ?? 200);
+  const pendingRestart = rows.some((r) => Boolean((r as { pending_restart?: boolean }).pending_restart));
+
+  return {
+    work_mem: formatSetting("work_mem", "4MB"),
+    effective_cache_size: formatSetting("effective_cache_size", "768MB"),
+    maintenance_work_mem: formatSetting("maintenance_work_mem", "64MB"),
+    max_connections: Number.isFinite(maxConnRaw) ? maxConnRaw : 200,
+    shared_buffers: formatSetting("shared_buffers", "256MB"),
+    pending_restart: pendingRestart,
+  };
+}
+
+export async function updatePgLiveTuning(
+  input: Omit<PgLiveTuning, "pending_restart">
+): Promise<{ tuning: PgLiveTuning; restartRequired: boolean }> {
+  const workMem = input.work_mem.trim();
+  const effectiveCache = input.effective_cache_size.trim();
+  const maintenanceMem = input.maintenance_work_mem.trim();
+  const sharedBuffers = input.shared_buffers.trim();
+  const maxConnections = Math.trunc(input.max_connections);
+
+  // Safe PostgreSQL memory bounds (kB)
+  assertPgMemBounds("work_mem", workMem, 64, 4 * 1024 * 1024);
+  assertPgMemBounds("effective_cache_size", effectiveCache, 64 * 1024, 512 * 1024 * 1024);
+  assertPgMemBounds("maintenance_work_mem", maintenanceMem, 1024, 64 * 1024 * 1024);
+  assertPgMemBounds("shared_buffers", sharedBuffers, 16 * 1024, 256 * 1024 * 1024);
+  if (!Number.isInteger(maxConnections) || maxConnections < 20 || maxConnections > 5000) {
+    throw new Error("max_connections must be an integer between 20 and 5000");
+  }
+
+  // Values are strictly validated before ALTER SYSTEM interpolation
+  await pgAdmin.unsafe(`ALTER SYSTEM SET work_mem = '${workMem}'`);
+  await pgAdmin.unsafe(`ALTER SYSTEM SET effective_cache_size = '${effectiveCache}'`);
+  await pgAdmin.unsafe(`ALTER SYSTEM SET maintenance_work_mem = '${maintenanceMem}'`);
+  await pgAdmin.unsafe(`ALTER SYSTEM SET max_connections = ${maxConnections}`);
+  await pgAdmin.unsafe(`ALTER SYSTEM SET shared_buffers = '${sharedBuffers}'`);
+  await pgAdmin.unsafe("SELECT pg_reload_conf()");
+
+  const tuning = await getPgLiveTuning();
+  return { tuning, restartRequired: Boolean(tuning.pending_restart) };
+}

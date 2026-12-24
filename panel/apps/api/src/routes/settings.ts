@@ -4,6 +4,12 @@ import { encryptSecret } from "../lib/crypto";
 import { isSafeOutboundHost, isSafeOutboundUrl } from "../lib/safeOutboundUrl";
 import { getPanelSettings, sendAlert } from "../services/alert";
 import { testS3Connection } from "../services/backup";
+import { getPgLiveTuning, updatePgLiveTuning } from "../services/postgres";
+import {
+  applyPgBouncerTuning,
+  getPgBouncerTuning,
+  syncWalgEnvFile,
+} from "../services/runtimeConfig";
 import { authPlugin } from "./auth";
 
 export const settingsRoutes = new Elysia({ prefix: "/settings" })
@@ -68,6 +74,16 @@ export const settingsRoutes = new Elysia({ prefix: "/settings" })
       if (body.s3_bucket !== undefined) entries.push(["s3_bucket", body.s3_bucket]);
       if (body.s3_region !== undefined) entries.push(["s3_region", body.s3_region]);
       if (body.s3_access_key_id !== undefined) entries.push(["s3_access_key_id", body.s3_access_key_id]);
+      if (body.walg_s3_prefix !== undefined) entries.push(["walg_s3_prefix", body.walg_s3_prefix]);
+      if (body.walg_s3_force_path_style !== undefined) {
+        entries.push(["walg_s3_force_path_style", body.walg_s3_force_path_style]);
+      }
+      if (body.walg_compression_method !== undefined) {
+        entries.push(["walg_compression_method", body.walg_compression_method]);
+      }
+      if (body.pitr_retention_days !== undefined) {
+        entries.push(["pitr_retention_days", body.pitr_retention_days]);
+      }
 
       if (body.smtp_host !== undefined) entries.push(["smtp_host", body.smtp_host]);
       if (body.smtp_port !== undefined) entries.push(["smtp_port", body.smtp_port]);
@@ -75,30 +91,45 @@ export const settingsRoutes = new Elysia({ prefix: "/settings" })
       if (body.smtp_from !== undefined) entries.push(["smtp_from", body.smtp_from]);
       if (body.smtp_to !== undefined) entries.push(["smtp_to", body.smtp_to]);
 
+      if (body.walg_s3_prefix && body.walg_s3_prefix.trim() && !body.walg_s3_prefix.trim().startsWith("s3://")) {
+        set.status = 400;
+        return { error: "walg_s3_prefix must start with s3://" };
+      }
+
       const auditedKeys = entries.map(([k]) => k);
 
-      for (const [k, v] of entries) {
-        upsert.run(k, JSON.stringify(v));
+      const applyTx = sqlite.transaction(() => {
+        for (const [k, v] of entries) {
+          upsert.run(k, JSON.stringify(v));
+        }
+
+        if (body.clear_s3_secret) {
+          removeSetting.run("s3_secret_access_key_enc");
+          auditedKeys.push("s3_secret_access_key_cleared");
+        } else if (body.s3_secret_access_key && body.s3_secret_access_key.trim() !== "") {
+          upsert.run("s3_secret_access_key_enc", JSON.stringify(encryptSecret(body.s3_secret_access_key.trim())));
+          auditedKeys.push("s3_secret_access_key_updated");
+        }
+
+        if (body.clear_smtp_pass) {
+          removeSetting.run("smtp_pass_enc");
+          auditedKeys.push("smtp_pass_cleared");
+        } else if (body.smtp_pass && body.smtp_pass.trim() !== "") {
+          upsert.run("smtp_pass_enc", JSON.stringify(encryptSecret(body.smtp_pass.trim())));
+          auditedKeys.push("smtp_pass_updated");
+        }
+      });
+      applyTx();
+
+      let walgEnvSynced = false;
+      try {
+        walgEnvSynced = syncWalgEnvFile().written;
+      } catch (err) {
+        console.error("Failed to sync walg.env:", err);
       }
 
-      if (body.clear_s3_secret) {
-        removeSetting.run("s3_secret_access_key_enc");
-        auditedKeys.push("s3_secret_access_key_cleared");
-      } else if (body.s3_secret_access_key && body.s3_secret_access_key.trim() !== "") {
-        upsert.run("s3_secret_access_key_enc", JSON.stringify(encryptSecret(body.s3_secret_access_key.trim())));
-        auditedKeys.push("s3_secret_access_key_updated");
-      }
-
-      if (body.clear_smtp_pass) {
-        removeSetting.run("smtp_pass_enc");
-        auditedKeys.push("smtp_pass_cleared");
-      } else if (body.smtp_pass && body.smtp_pass.trim() !== "") {
-        upsert.run("smtp_pass_enc", JSON.stringify(encryptSecret(body.smtp_pass.trim())));
-        auditedKeys.push("smtp_pass_updated");
-      }
-
-      logAudit("update_settings", { keys: auditedKeys });
-      return { ok: true, settings: getPanelSettings() };
+      logAudit("update_settings", { keys: auditedKeys, walgEnvSynced });
+      return { ok: true, walgEnvSynced, settings: getPanelSettings() };
     },
     {
       body: t.Object({
@@ -115,6 +146,12 @@ export const settingsRoutes = new Elysia({ prefix: "/settings" })
         s3_access_key_id: t.Optional(t.String()),
         s3_secret_access_key: t.Optional(t.String()),
         clear_s3_secret: t.Optional(t.Boolean()),
+        walg_s3_prefix: t.Optional(t.String()),
+        walg_s3_force_path_style: t.Optional(t.Boolean()),
+        walg_compression_method: t.Optional(
+          t.Union([t.Literal("lz4"), t.Literal("zstd"), t.Literal("gzip")])
+        ),
+        pitr_retention_days: t.Optional(t.Integer({ minimum: 1, maximum: 365 })),
         smtp_host: t.Optional(t.String()),
         smtp_port: t.Optional(t.Integer({ minimum: 1, maximum: 65535 })),
         smtp_user: t.Optional(t.String()),
@@ -136,6 +173,69 @@ export const settingsRoutes = new Elysia({ prefix: "/settings" })
       };
     }
   })
+  .get("/pg-tuning", async ({ set }) => {
+    try {
+      return { tuning: await getPgLiveTuning() };
+    } catch (err) {
+      set.status = 500;
+      return {
+        error: err instanceof Error ? err.message : "Failed to read PostgreSQL tuning",
+      };
+    }
+  })
+  .put(
+    "/pg-tuning",
+    async ({ body, set }) => {
+      try {
+        const result = await updatePgLiveTuning(body);
+        logAudit("update_pg_tuning", { ...result.tuning, restartRequired: result.restartRequired });
+        return { ok: true, ...result };
+      } catch (err) {
+        set.status = 400;
+        return {
+          ok: false,
+          error: err instanceof Error ? err.message : "Failed to apply PostgreSQL tuning",
+        };
+      }
+    },
+    {
+      body: t.Object({
+        work_mem: t.String({ minLength: 2, maxLength: 16 }),
+        effective_cache_size: t.String({ minLength: 2, maxLength: 16 }),
+        maintenance_work_mem: t.String({ minLength: 2, maxLength: 16 }),
+        max_connections: t.Integer({ minimum: 20, maximum: 5000 }),
+        shared_buffers: t.String({ minLength: 2, maxLength: 16 }),
+      }),
+    }
+  )
+  .get("/pgb-tuning", () => {
+    return { tuning: getPgBouncerTuning() };
+  })
+  .put(
+    "/pgb-tuning",
+    async ({ body, set }) => {
+      try {
+        const result = await applyPgBouncerTuning(body);
+        logAudit("update_pgb_tuning", { ...result.tuning, reloaded: result.reloaded });
+        return { ok: true, ...result };
+      } catch (err) {
+        set.status = 400;
+        return {
+          ok: false,
+          error: err instanceof Error ? err.message : "Failed to apply PgBouncer tuning",
+        };
+      }
+    },
+    {
+      body: t.Object({
+        max_client_conn: t.Integer({ minimum: 50, maximum: 20000 }),
+        default_pool_size: t.Integer({ minimum: 1, maximum: 500 }),
+        reserve_pool_size: t.Integer({ minimum: 0, maximum: 200 }),
+        server_idle_timeout: t.Integer({ minimum: 0, maximum: 86400 }),
+        client_idle_timeout: t.Integer({ minimum: 0, maximum: 86400 }),
+      }),
+    }
+  )
   .post("/test-alert", async ({ set }) => {
     const result = await sendAlert(
       "PG Control Panel Test Alert",

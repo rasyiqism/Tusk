@@ -25,6 +25,7 @@ import { getPanelSettings, getVpsHealth, sendAlert } from "./services/alert";
 import { sampleAndStoreMetrics } from "./services/metrics";
 import { runAutomatedRestoreTest } from "./services/restore-test";
 import { dropSharedDatabaseAndRole, isExternalPrimary, pgAdmin } from "./services/postgres";
+import { ensureRuntimeConfigFiles } from "./services/runtimeConfig";
 
 const publicDir = join(import.meta.dir, "..", "public");
 
@@ -230,6 +231,11 @@ if (existsSync(publicDir)) {
 export type App = typeof app;
 
 if (import.meta.main) {
+  try {
+    ensureRuntimeConfigFiles();
+  } catch (err) {
+    console.error("Runtime config sync warning:", err);
+  }
   await reconcileInterruptedJobsOnStartup().catch((err) => {
     console.error("Startup job reconciliation warning:", err);
   });

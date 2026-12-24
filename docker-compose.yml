@@ -7,15 +7,6 @@ services:
       POSTGRES_USER: postgres
       POSTGRES_PASSWORD: ${PG_SUPERUSER_PASSWORD:?Set PG_SUPERUSER_PASSWORD in Dokploy Environment or .env}
       PGBOUNCER_AUTH_PASSWORD: ${PGBOUNCER_AUTH_PASSWORD:-pgbouncer_auth_default_change_me}
-      WALG_S3_PREFIX: ${WALG_S3_PREFIX:-}
-      AWS_ENDPOINT: ${S3_ENDPOINT:-}
-      AWS_REGION: ${S3_REGION:-us-east-1}
-      AWS_ACCESS_KEY_ID: ${S3_ACCESS_KEY_ID:-}
-      AWS_SECRET_ACCESS_KEY: ${S3_SECRET_ACCESS_KEY:-}
-      WALG_S3_FORCE_PATH_STYLE: ${WALG_S3_FORCE_PATH_STYLE:-true}
-      WALG_COMPRESSION_METHOD: ${WALG_COMPRESSION_METHOD:-lz4}
-      WALG_LIBSODIUM_KEY: ${WALG_LIBSODIUM_KEY:-}
-      PITR_RETENTION_DAYS: ${PITR_RETENTION_DAYS:-7}
     command:
       - "postgres"
       - "-c"
@@ -29,25 +20,16 @@ services:
       - "-c"
       - "log_min_duration_statement=500"
       - "-c"
-      - "max_connections=${PG_MAX_CONNECTIONS:-200}"
-      - "-c"
-      - "shared_buffers=${PG_SHARED_BUFFERS:-256MB}"
-      - "-c"
-      - "effective_cache_size=${PG_EFFECTIVE_CACHE_SIZE:-768MB}"
-      - "-c"
-      - "work_mem=${PG_WORK_MEM:-4MB}"
-      - "-c"
-      - "maintenance_work_mem=${PG_MAINTENANCE_WORK_MEM:-64MB}"
-      - "-c"
       - "wal_level=replica"
       - "-c"
-      - "archive_mode=${PITR_ARCHIVE_MODE:-on}"
+      - "archive_mode=on"
       - "-c"
-      - "archive_timeout=${PITR_ARCHIVE_TIMEOUT:-60}"
+      - "archive_timeout=60"
       - "-c"
-      - "archive_command=/bin/sh -c 'if [ -n \"$$WALG_S3_PREFIX\" ] && [ -n \"$$AWS_ACCESS_KEY_ID\" ] && [ -n \"$$AWS_SECRET_ACCESS_KEY\" ]; then exec /usr/local/bin/wal-g wal-push \"$$1\"; fi; exit 0' -- %p"
+      - "archive_command=/bin/sh -c 'if [ -e /etc/tusk-runtime/walg.env ]; then if [ ! -r /etc/tusk-runtime/walg.env ]; then echo \"walg.env not readable\" >&2; exit 1; fi; set -a; . /etc/tusk-runtime/walg.env; set +a; fi; if [ -n \"$$WALG_S3_PREFIX\" ] && [ -n \"$$AWS_ACCESS_KEY_ID\" ] && [ -n \"$$AWS_SECRET_ACCESS_KEY\" ]; then exec /usr/local/bin/wal-g wal-push \"$$1\"; fi; exit 0' -- %p"
     volumes:
       - pg_shared_data:/var/lib/postgresql/data
+      - runtime_config:/etc/tusk-runtime:ro
       - ./scripts/init-auth-query.sh:/docker-entrypoint-initdb.d/01-init.sh:ro
     stop_grace_period: 60s
     healthcheck:
@@ -97,6 +79,7 @@ services:
       - "${PGB_BIND_IP:-0.0.0.0}:${PGB_PORT:-6432}:6432"
     volumes:
       - pgbouncer_tls:/etc/pgbouncer/tls
+      - runtime_config:/etc/tusk-runtime:ro
       - ${PGB_TLS_CERTS_DIR:-./pgbouncer/certs}:/etc/pgbouncer/certs:ro
     command:
       - "/bin/sh"
@@ -122,7 +105,11 @@ services:
           chmod 644 /etc/pgbouncer/tls/server.crt
         fi
         printf '"pgbouncer_auth" "%s"\n"postgres" "%s"\n' "$${PGBOUNCER_AUTH_PASSWORD:-pgbouncer_auth_default_change_me}" "$$PG_SUPERUSER_PASSWORD" > /etc/pgbouncer/userlist.txt
-        grep -q auth_dbname /etc/pgbouncer/pgbouncer.ini || echo 'auth_dbname = postgres' >> /etc/pgbouncer/pgbouncer.ini
+        chmod 600 /etc/pgbouncer/userlist.txt
+        grep -q auth_dbname /etc/pgbouncer/pgbouncer.ini || sed -i '/^\[pgbouncer\]/a auth_dbname = postgres' /etc/pgbouncer/pgbouncer.ini
+        if [ -r /etc/tusk-runtime/pgbouncer-tuning.ini ] && ! grep -q 'pgbouncer-tuning.ini' /etc/pgbouncer/pgbouncer.ini; then
+          sed -i '/^\[pgbouncer\]/a %include /etc/tusk-runtime/pgbouncer-tuning.ini' /etc/pgbouncer/pgbouncer.ini
+        fi
         exec /usr/bin/pgbouncer /etc/pgbouncer/pgbouncer.ini
     networks:
       - pg_internal
@@ -156,25 +143,12 @@ services:
       PANEL_TOTP_SECRET: ${PANEL_TOTP_SECRET:-}
       MASTER_KEY: ${MASTER_KEY:?Set MASTER_KEY (min 16 chars) in Dokploy Environment or .env}
       BACKUP_ENCRYPTION_KEY: ${BACKUP_ENCRYPTION_KEY:-}
-      S3_ENDPOINT: ${S3_ENDPOINT:-}
-      S3_BUCKET: ${S3_BUCKET:-}
-      S3_REGION: ${S3_REGION:-us-east-1}
-      S3_ACCESS_KEY_ID: ${S3_ACCESS_KEY_ID:-}
-      S3_SECRET_ACCESS_KEY: ${S3_SECRET_ACCESS_KEY:-}
-      NTFY_URL: ${NTFY_URL:-}
-      ALERT_WEBHOOK_URL: ${ALERT_WEBHOOK_URL:-}
-      ALLOW_INTERNAL_URLS: ${ALLOW_INTERNAL_URLS:-true}
-      SMTP_HOST: ${SMTP_HOST:-}
-      SMTP_PORT: ${SMTP_PORT:-587}
-      SMTP_USER: ${SMTP_USER:-}
-      SMTP_PASS: ${SMTP_PASS:-}
-      SMTP_FROM: ${SMTP_FROM:-}
-      SMTP_TO: ${SMTP_TO:-}
       PUBLIC_DB_HOST: ${PUBLIC_DB_HOST:-localhost}
-      PG_MAX_CONNECTIONS: ${PG_MAX_CONNECTIONS:-200}
+      RUNTIME_CONFIG_DIR: /etc/tusk-runtime
       DATA_DIR: /app/data
     volumes:
       - panel_sqlite:/app/data
+      - runtime_config:/etc/tusk-runtime
     networks:
       - pg_internal
 
@@ -182,6 +156,7 @@ volumes:
   pg_shared_data:
   pgbouncer_tls:
   panel_sqlite:
+  runtime_config:
 
 networks:
   pg_internal:

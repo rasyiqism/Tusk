@@ -28,7 +28,7 @@ jobs:
           bun-version: latest
 
       - name: Validate shell scripts
-        run: bash -n scripts/init-secrets.sh scripts/cold-dr.sh
+        run: bash -n scripts/init-secrets.sh scripts/cold-dr.sh scripts/cold-pitr.sh scripts/init-auth-query.sh
 
       - name: Install dependencies
         working-directory: panel
@@ -169,3 +169,4 @@ jobs:
             .env.example
             scripts/init-secrets.sh
             scripts/cold-dr.sh
+            scripts/cold-pitr.sh

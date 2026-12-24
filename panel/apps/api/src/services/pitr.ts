@@ -1,4 +1,5 @@
 import { sqlite } from "../db/schema";
+import { getPanelSettings } from "./alert";
 import { pgAdmin } from "./postgres";
 
 export interface PitrBasebackupRow {
@@ -70,8 +71,9 @@ export function listPitrBasebackups(limit = 30): PitrBasebackupRow[] {
 }
 
 export async function getPitrStatus(): Promise<PitrStatus> {
-  const retentionDays = Math.max(1, Number(process.env.PITR_RETENTION_DAYS || 7) || 7);
-  const s3PrefixConfigured = Boolean(process.env.WALG_S3_PREFIX);
+  const settings = getPanelSettings();
+  const retentionDays = settings.pitr_retention_days;
+  const s3PrefixConfigured = Boolean(settings.walg_s3_prefix.trim());
 
   const [modeRows, cmdRows, lsnRows, archRows] = await Promise.all([
     pgAdmin.unsafe("SHOW archive_mode"),

@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { onBeforeUnmount, onMounted, ref } from "vue";
+import { RouterLink } from "vue-router";
 import { api } from "../lib/api";
 import { useToast } from "../components/useToast";
 import AppIcon from "../components/AppIcon.vue";
@@ -53,9 +54,9 @@ const runningBackup = ref(false);
 const verifying = ref(false);
 const restoring = ref(false);
 const liveLogs = ref<string[]>([]);
-const activeJobId = ref<string | null>(null);
 const restoreTarget = ref<BackupItem | null>(null);
 const pitrStatus = ref<PitrStatus | null>(null);
+const pitrError = ref(false);
 const showPitrModal = ref(false);
 const pitrTargetTime = ref(new Date().toISOString().replace(/\.\d{3}Z$/, "Z"));
 const pitrCommand = ref("");
@@ -84,7 +85,10 @@ async function load() {
         selectedInstanceId.value = instances.value[0].id;
       }
     }
-    if (pRes.data && "archiveMode" in pRes.data) {
+    if (pRes.error) {
+      pitrError.value = true;
+    } else if (pRes.data && "archiveMode" in pRes.data) {
+      pitrError.value = false;
       pitrStatus.value = pRes.data as PitrStatus;
     }
   } catch {
@@ -137,8 +141,7 @@ function runBackupStream() {
     .then((res) => {
       if (res.data && "jobId" in res.data && res.data.jobId) {
         const jobId = res.data.jobId;
-        activeJobId.value = jobId;
-        const es = new EventSource(`/api/backups/jobs/${jobId}/stream`);
+        const es = new EventSource(`/api/backups/jobs/${encodeURIComponent(jobId)}/stream`);
         activeEs = es;
         es.onmessage = (ev) => {
           liveLogs.value.push(ev.data);
@@ -178,6 +181,8 @@ async function verifyLatest() {
       const err = res.data && "error" in res.data && res.data.error ? res.data.error : "Failed to verify backup";
       toast.error(err);
     }
+  } catch {
+    toast.error("Failed to verify backup");
   } finally {
     verifying.value = false;
   }
@@ -196,6 +201,8 @@ async function confirmRestore() {
       toast.success("Database restored");
       await load();
     }
+  } catch {
+    toast.error("Restore failed due to connection error");
   } finally {
     restoring.value = false;
   }
@@ -275,7 +282,11 @@ onBeforeUnmount(() => {
     </div>
 
     <!-- PITR (WAL Archiving) Status Strip -->
-    <div v-if="pitrStatus" class="flex flex-wrap items-center justify-between gap-3 bg-neutral-50/70 px-4 py-3 text-xs sm:px-6">
+    <div v-if="pitrError" class="flex items-center justify-between gap-3 bg-amber-50 px-4 py-2.5 text-xs text-amber-800 sm:px-6">
+      <span>Unable to load PITR archiving status.</span>
+      <button type="button" @click="load" class="font-medium underline">Retry</button>
+    </div>
+    <div v-else-if="pitrStatus" class="flex flex-wrap items-center justify-between gap-3 bg-neutral-50/70 px-4 py-3 text-xs sm:px-6">
       <div class="flex flex-wrap items-center gap-2.5">
         <span class="font-semibold text-neutral-800">PITR (WAL Archiving)</span>
         <span
@@ -307,7 +318,9 @@ onBeforeUnmount(() => {
           </span>
         </template>
         <span v-else class="text-[11px] text-neutral-500">
-          Set <code class="font-mono">WALG_S3_PREFIX</code> and S3 credentials to start archiving
+          Configure S3 &amp; WAL-G prefix in
+          <RouterLink to="/settings" class="font-medium text-emerald-700 hover:underline">Settings</RouterLink>
+          to start archiving
         </span>
       </div>
 

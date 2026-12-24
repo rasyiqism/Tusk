@@ -65,6 +65,7 @@ if [[ -d "$TARGET_DIR" && -n "$(ls -A "$TARGET_DIR" 2>/dev/null || true)" ]]; th
 fi
 
 mkdir -p "$TARGET_DIR"
+chmod 700 "$TARGET_DIR"
 
 echo "[Cold-PITR] Fetching basebackup ($BACKUP_NAME) into $TARGET_DIR..."
 wal-g backup-fetch "$TARGET_DIR" "$BACKUP_NAME"
@@ -79,4 +80,5 @@ recovery_target_action = 'promote'
 EOF
 
 echo "[Cold-PITR] Recovery configuration written for target_time=${TARGET_TIME}."
-echo "[Cold-PITR] Start a fresh postgres:17 container pointing its data dir to $TARGET_DIR to replay WAL and promote."
+echo "[Cold-PITR] Start a fresh ghcr.io/rasyiqism/tusk-postgres:latest container pointing PGDATA to $TARGET_DIR"
+echo "[Cold-PITR] (with WALG_S3_PREFIX, AWS_ENDPOINT, AWS_REGION, AWS_ACCESS_KEY_ID, and AWS_SECRET_ACCESS_KEY set) to replay WAL and promote."

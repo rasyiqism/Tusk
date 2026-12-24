@@ -3,7 +3,8 @@ import type { Database } from "bun:sqlite";
 import { mkdirSync, readdirSync, rmSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { sqlite, type BackupRow, type InstanceRow, logAudit } from "../db/schema";
-import { getPanelSettings, getRuntimeSecretsConfig, sendAlert } from "./alert";
+import { sendAlert, getPanelSettings, getRuntimeSecretsConfig } from "./alert";
+import { isSafeOutboundUrl } from "../lib/safeOutboundUrl";
 import { assertPgIdentifier } from "../lib/crypto";
 import { emitJobLog, finishJobLog, initJobLog, subscribeJobLog } from "../lib/jobStream";
 import { syncInstanceLayer2 } from "./layer2";
@@ -160,7 +161,20 @@ export async function testS3Connection(): Promise<{ ok: boolean; bucket: string;
   if (!s3) {
     throw new Error("S3 is not fully configured (endpoint, bucket, access key, and secret key required).");
   }
-  await s3.exists("__tusk_health_probe__");
+  if (!settings.allow_internal_urls && !(await isSafeOutboundUrl(settings.s3_endpoint))) {
+    throw new Error("S3 endpoint blocked by SSRF policy");
+  }
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    await Promise.race([
+      s3.exists("__tusk_health_probe__"),
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(() => reject(new Error("S3 connection timed out after 10s")), 10_000);
+      }),
+    ]);
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
   return {
     ok: true,
     bucket: settings.s3_bucket,

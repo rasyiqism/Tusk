@@ -16,6 +16,10 @@ export interface PanelSettings {
   s3_region: string;
   s3_access_key_id: string;
   s3_secret_configured: boolean;
+  walg_s3_prefix: string;
+  walg_s3_force_path_style: boolean;
+  walg_compression_method: "lz4" | "zstd" | "gzip";
+  pitr_retention_days: number;
   smtp_host: string;
   smtp_port: number;
   smtp_user: string;
@@ -84,6 +88,15 @@ export function getPanelSettings(): PanelSettings {
     ? rawSmtpPort
     : 587;
 
+  const rawComp = String(map.get("walg_compression_method") ?? process.env.WALG_COMPRESSION_METHOD ?? "lz4");
+  const walgCompression =
+    rawComp === "zstd" || rawComp === "gzip" || rawComp === "lz4" ? rawComp : "lz4";
+
+  const rawRetention = Number(map.get("pitr_retention_days") ?? process.env.PITR_RETENTION_DAYS ?? 7);
+  const pitrRetentionDays = Number.isInteger(rawRetention) && rawRetention >= 1 && rawRetention <= 365
+    ? rawRetention
+    : 7;
+
   return {
     ntfy_url: String(map.get("ntfy_url") ?? process.env.NTFY_URL ?? ""),
     alert_webhook_url: String(
@@ -99,6 +112,12 @@ export function getPanelSettings(): PanelSettings {
     s3_region: String(map.get("s3_region") ?? process.env.S3_REGION ?? "us-east-1"),
     s3_access_key_id: String(map.get("s3_access_key_id") ?? process.env.S3_ACCESS_KEY_ID ?? ""),
     s3_secret_configured: Boolean(secrets.s3_secret_access_key),
+    walg_s3_prefix: String(map.get("walg_s3_prefix") ?? process.env.WALG_S3_PREFIX ?? ""),
+    walg_s3_force_path_style: map.has("walg_s3_force_path_style")
+      ? Boolean(map.get("walg_s3_force_path_style"))
+      : process.env.WALG_S3_FORCE_PATH_STYLE !== "false",
+    walg_compression_method: walgCompression,
+    pitr_retention_days: pitrRetentionDays,
     smtp_host: String(map.get("smtp_host") ?? process.env.SMTP_HOST ?? ""),
     smtp_port: smtpPort,
     smtp_user: String(map.get("smtp_user") ?? process.env.SMTP_USER ?? ""),
