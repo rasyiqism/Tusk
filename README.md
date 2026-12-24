@@ -9,6 +9,8 @@
 [![Docs](https://github.com/rasyiqism/Tusk/actions/workflows/docs-pages.yml/badge.svg)](https://tuskpg.crediblemark.com/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-emerald.svg)](LICENSE)
 
+<a href="https://www.producthunt.com/products/tusk-7?embed=true&amp;utm_source=embed&amp;utm_medium=post_embed" target="_blank" rel="noopener"><img src="https://api.producthunt.com/widgets/embed-image/v1/featured.svg?post_id=1380218&amp;theme=light" alt="Tusk - Self-hosted Postgres 17 panel with PITR &amp; zero bloat | Product Hunt" width="250" height="54" /></a>
+
 A lightweight, zero-bloat, single-operator PostgreSQL Control Panel (**Bun + ElysiaJS + Vue 3 SPA + SQLite WAL + PgBouncer**) designed to run multiple isolated project databases on one small VPS (**Dokploy** or **Docker Compose**), serve serverless **Cloudflare Workers** over **HTTPS `:443` (`/api/sql`)** or **PgBouncer `:6432`**, tune vertically as workloads grow, and fail over or scale out cleanly — with **no third-party SaaS lock-in**.
 
 ```mermaid
