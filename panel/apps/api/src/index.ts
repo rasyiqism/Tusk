@@ -9,6 +9,7 @@ import { dataRoutes } from "./routes/data";
 import { instanceRoutes } from "./routes/instances";
 import { monitorRoutes } from "./routes/monitor";
 import { backupRoutes } from "./routes/backups";
+import { pitrRoutes } from "./routes/pitr";
 import { settingsRoutes } from "./routes/settings";
 import { sqlRoutes } from "./routes/sql";
 import { closeAllSqlPools } from "./services/sqlGateway";
@@ -74,6 +75,7 @@ const api = new Elysia({ prefix: "/api" })
   .use(instanceRoutes)
   .use(monitorRoutes)
   .use(backupRoutes)
+  .use(pitrRoutes)
   .use(settingsRoutes)
   .use(sqlRoutes)
   .use(dataRoutes);

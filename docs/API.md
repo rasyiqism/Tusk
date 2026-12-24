@@ -235,6 +235,18 @@ Opt-in per-database REST & RPC API designed for direct **Web SPA** and **Tauri D
   * `DELETE /api/data/:db/:table?<filter>` — Parameterized delete (requires at least one filter) with `RETURNING *`.
   * `POST /api/data/:db/rpc/:fn` — Calls a PostgreSQL function with named JSON arguments.
 * **Admin Configuration Endpoints (`/api/instances/:id/data-api`):**
-  * `GET /api/instances/:id/data-api` — Returns Data API config, public key, and Postgres role names.
+  * `GET /api/instances/:id/data-api` — Returns Data API config, public key, `jwtSecret`, and Postgres role names.
   * `PUT /api/instances/:id/data-api` — Enables/disables Data API, provisions `<db>_anon` / `<db>_auth` roles, and updates CORS origins, JWT/JWKS settings, and exposed schemas.
   * `POST /api/instances/:id/data-api/rotate-key` — Rotates the `tsk_pub_...` public key.
+  * `POST /api/instances/:id/data-api/rotate-jwt` — Rotates the HS256 `jwtSecret` used for token verification.
+  * `POST /api/instances/:id/data-api/grant-public` — Auto-grants required `public` schema privileges to `<db>_anon` and `<db>_auth`.
+
+---
+
+## 8. Point-in-Time Recovery (`/api/pitr/*`)
+
+Authenticated endpoints exposing optional cluster-level **WAL-G** archiving status and safe restore command generation (see [PITR Guide](PITR.md)).
+
+* `GET /api/pitr/status` — Returns `{ enabled, archiveMode, archiveCommandConfigured, currentWalLsn, archivedCount, failedCount, lastArchivedWal, lastArchivedTime, lastFailedWal, lastFailedTime, retentionDays, s3PrefixConfigured }`.
+* `GET /api/pitr/basebackups` — Returns `{ basebackups }` (latest 30 rows from `pitr_basebackups`).
+* `POST /api/pitr/restore-command` — Accepts `{ targetTime, targetDir?, backupName? }` (`targetTime` must be ISO-8601 UTC) and returns a sanitized `./scripts/cold-pitr.sh` command string.

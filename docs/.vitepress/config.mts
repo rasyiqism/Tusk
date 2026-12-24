@@ -81,6 +81,7 @@ export default withMermaid({
         items: [
           { text: "System Architecture", link: "/ARCHITECTURE" },
           { text: "HTTP & SSE API Reference", link: "/API" },
+          { text: "Point-in-Time Recovery (PITR)", link: "/PITR" },
         ],
       },
       {

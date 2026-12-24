@@ -4,6 +4,16 @@ All notable changes to **Tusk** are documented in this file.
 
 ## [Unreleased]
 
+### Added
+* **Opt-in Point-in-Time Recovery (PITR via WAL-G):** Added thin custom `postgres/Dockerfile` (`postgres:17-alpine` + pinned `wal-g v3.0.7`), opt-in Compose override `docker-compose.pitr.yml` (default OFF, zero extra containers, zero impact on existing users), `scripts/cold-pitr.sh` recovery script, SQLite migration `v6` (`pitr_v2_7` / `pitr_basebackups`), `/api/pitr/*` endpoints (`status`, `basebackups`, `restore-command`), a PITR status strip & restore command generator in `Backups.vue`, and [docs/PITR.md](docs/PITR.md).
+
+### Fixed
+* **SSRF Bypass on IPv4-Mapped IPv6:** Normalized hex IPv4-mapped IPv6 addresses (`::ffff:XXYY:ZZWW`) to dotted-quad IPv4 in `safeOutboundUrl.ts` before private/loopback/metadata checks, with unit test coverage.
+* **Subprocess Pipe Deadlock Risk:** Drained `stderr` (and `stdout` in `restore-test.ts`) concurrently with `proc.exited` across `backup.ts`, `migration.ts`, `postgres.ts`, and `restore-test.ts`.
+* **External-Primary Route Guards:** Added `isExternalPrimary()` checks to `reset-password`, `pause`, `resume`, and `clone` routes in `instances.ts`.
+* **Web UI Error Handling & Race Conditions:** Added `try/catch/finally` with connection-retry UI in `App.vue`, fixed unconditional success toast in `Monitor.vue`, and added stale-response sequence guards in `Tables.vue` and `Dashboard.vue`.
+* **Operational Scripts Safety:** Added overwrite confirmation (`--force`) and non-empty password check in `scripts/init-secrets.sh`; redacted database credentials from stdout logs in `scripts/cold-dr.sh`.
+
 ---
 
 ## [v2.6.0] - 2026-12-01

@@ -158,6 +158,27 @@ export const MIGRATIONS: SqliteMigration[] = [
       `);
     },
   },
+  {
+    version: 6,
+    name: "pitr_v2_7",
+    up: (db) => {
+      db.exec(`
+        CREATE TABLE IF NOT EXISTS pitr_basebackups (
+          id TEXT PRIMARY KEY,
+          name TEXT NOT NULL,
+          wal_start TEXT,
+          wal_end TEXT,
+          size_bytes INTEGER NOT NULL DEFAULT 0,
+          started_at TEXT NOT NULL,
+          finished_at TEXT,
+          status TEXT NOT NULL CHECK(status IN ('running', 'success', 'failed')),
+          error_message TEXT
+        );
+        CREATE INDEX IF NOT EXISTS idx_pitr_basebackups_started_at
+        ON pitr_basebackups(started_at DESC);
+      `);
+    },
+  },
 ];
 
 /**

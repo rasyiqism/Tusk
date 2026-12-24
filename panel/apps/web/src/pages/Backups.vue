@@ -28,6 +28,21 @@ interface InstanceOpt {
   db_name: string;
 }
 
+interface PitrStatus {
+  enabled: boolean;
+  archiveMode: string;
+  archiveCommandConfigured: boolean;
+  currentWalLsn: string | null;
+  archivedCount: number;
+  failedCount: number;
+  lastArchivedWal: string | null;
+  lastArchivedTime: string | null;
+  lastFailedWal: string | null;
+  lastFailedTime: string | null;
+  retentionDays: number;
+  s3PrefixConfigured: boolean;
+}
+
 const toast = useToast();
 const backups = ref<BackupItem[]>([]);
 const instances = ref<InstanceOpt[]>([]);
@@ -40,13 +55,22 @@ const restoring = ref(false);
 const liveLogs = ref<string[]>([]);
 const activeJobId = ref<string | null>(null);
 const restoreTarget = ref<BackupItem | null>(null);
+const pitrStatus = ref<PitrStatus | null>(null);
+const showPitrModal = ref(false);
+const pitrTargetTime = ref(new Date().toISOString().replace(/\.\d{3}Z$/, "Z"));
+const pitrCommand = ref("");
+const pitrLoadingCmd = ref(false);
 let activeEs: EventSource | null = null;
 
 async function load() {
   loading.value = backups.value.length === 0;
   loadError.value = false;
   try {
-    const [bRes, iRes] = await Promise.all([api.api.backups.get(), api.api.instances.get()]);
+    const [bRes, iRes, pRes] = await Promise.all([
+      api.api.backups.get(),
+      api.api.instances.get(),
+      api.api.pitr.status.get(),
+    ]);
     if (bRes.error && iRes.error) {
       loadError.value = true;
       return;
@@ -60,10 +84,46 @@ async function load() {
         selectedInstanceId.value = instances.value[0].id;
       }
     }
+    if (pRes.data && "archiveMode" in pRes.data) {
+      pitrStatus.value = pRes.data as PitrStatus;
+    }
   } catch {
     loadError.value = true;
   } finally {
     loading.value = false;
+  }
+}
+
+async function generatePitrCommand() {
+  if (pitrLoadingCmd.value) return;
+  pitrLoadingCmd.value = true;
+  pitrCommand.value = "";
+  try {
+    const res = await api.api.pitr["restore-command"].post({
+      targetTime: pitrTargetTime.value.trim(),
+    });
+    if (res.data && "command" in res.data && res.data.command) {
+      pitrCommand.value = res.data.command;
+    } else {
+      const msg =
+        (res.data && "error" in res.data && String(res.data.error)) ||
+        "Invalid UTC timestamp format";
+      toast.error(msg);
+    }
+  } catch {
+    toast.error("Failed to generate PITR restore command");
+  } finally {
+    pitrLoadingCmd.value = false;
+  }
+}
+
+async function copyPitrCommand() {
+  if (!pitrCommand.value) return;
+  try {
+    await navigator.clipboard.writeText(pitrCommand.value);
+    toast.success("PITR restore command copied");
+  } catch {
+    toast.error("Clipboard copy failed");
   }
 }
 
@@ -212,6 +272,91 @@ onBeforeUnmount(() => {
         <button @click="liveLogs = []" class="hover:text-neutral-900 text-[11px]">Close</button>
       </div>
       <pre class="max-h-44 overflow-y-auto rounded-lg border border-neutral-200 bg-white p-3 font-mono text-xs text-emerald-700">{{ liveLogs.join("\n") }}</pre>
+    </div>
+
+    <!-- PITR (WAL Archiving) Status Strip -->
+    <div v-if="pitrStatus" class="flex flex-wrap items-center justify-between gap-3 bg-neutral-50/70 px-4 py-3 text-xs sm:px-6">
+      <div class="flex flex-wrap items-center gap-2.5">
+        <span class="font-semibold text-neutral-800">PITR (WAL Archiving)</span>
+        <span
+          :class="
+            pitrStatus.enabled && pitrStatus.archiveCommandConfigured
+              ? 'border-emerald-200 bg-emerald-50 text-emerald-700'
+              : 'border-neutral-200 bg-white text-neutral-600'
+          "
+          class="rounded-full border px-2 py-0.5 text-[11px] font-medium"
+        >
+          {{
+            pitrStatus.enabled && pitrStatus.archiveCommandConfigured
+              ? "Active"
+              : "Disabled (pg_dump only)"
+          }}
+        </span>
+        <template v-if="pitrStatus.enabled">
+          <span class="font-mono text-[11px] text-neutral-600">
+            Archived: {{ pitrStatus.archivedCount }}
+            <span v-if="pitrStatus.failedCount > 0" class="ml-1 text-rose-700">
+              &middot; Failed: {{ pitrStatus.failedCount }}
+            </span>
+          </span>
+          <span v-if="pitrStatus.lastArchivedWal" class="font-mono text-[11px] text-neutral-500">
+            Last WAL: {{ pitrStatus.lastArchivedWal }}
+          </span>
+          <span class="text-[11px] text-neutral-500">
+            Retention: {{ pitrStatus.retentionDays }}d
+          </span>
+        </template>
+        <span v-else class="text-[11px] text-neutral-500">
+          Enable optionally via <code class="font-mono">docker-compose.pitr.yml</code>
+        </span>
+      </div>
+
+      <button
+        v-if="pitrStatus.enabled"
+        type="button"
+        @click="showPitrModal = !showPitrModal"
+        class="rounded-lg border border-neutral-200 bg-white px-3 py-1.5 text-xs font-medium text-neutral-700 transition hover:bg-neutral-100"
+      >
+        {{ showPitrModal ? "Hide PITR Restore" : "Restore to Timestamp" }}
+      </button>
+    </div>
+
+    <!-- PITR Restore Command Generator -->
+    <div v-if="showPitrModal && pitrStatus?.enabled" class="space-y-3 bg-white px-4 py-4 sm:px-6">
+      <div class="flex flex-wrap items-end gap-2">
+        <div class="space-y-1">
+          <label for="pitr-target-time" class="block text-[11px] font-medium text-neutral-600">
+            Target Time (ISO-8601 UTC)
+          </label>
+          <input
+            id="pitr-target-time"
+            v-model="pitrTargetTime"
+            type="text"
+            placeholder="2026-12-24T01:30:00Z"
+            class="w-64 rounded-lg border border-neutral-300 bg-white px-3 py-1.5 font-mono text-xs text-neutral-900 focus:border-emerald-600 focus:outline-none"
+          />
+        </div>
+        <button
+          type="button"
+          @click="generatePitrCommand"
+          :disabled="pitrLoadingCmd"
+          class="rounded-lg bg-neutral-900 px-3.5 py-1.5 text-xs font-semibold text-white transition hover:bg-neutral-800 disabled:opacity-50"
+        >
+          {{ pitrLoadingCmd ? "Generating..." : "Generate Command" }}
+        </button>
+        <button
+          v-if="pitrCommand"
+          type="button"
+          @click="copyPitrCommand"
+          class="rounded-lg border border-neutral-200 bg-white px-3 py-1.5 text-xs font-medium text-neutral-700 hover:bg-neutral-100"
+        >
+          Copy
+        </button>
+      </div>
+      <pre
+        v-if="pitrCommand"
+        class="overflow-x-auto rounded-lg border border-neutral-200 bg-neutral-50 p-3 font-mono text-xs text-neutral-800"
+      >{{ pitrCommand }}</pre>
     </div>
 
     <!-- Backups Table -->
