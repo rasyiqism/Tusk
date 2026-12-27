@@ -14,11 +14,11 @@ COPY apps/web ./apps/web
 
 RUN bun --filter @panel/web build
 
-# Stage 2: Lightweight Bun Runtime + postgresql17-client + openssl
+# Stage 2: Lightweight Bun Runtime + postgresql18-client + openssl
 FROM oven/bun:1-alpine AS runtime
 WORKDIR /app
 
-RUN apk add --no-cache postgresql17-client openssl ca-certificates
+RUN apk add --no-cache postgresql18-client openssl ca-certificates
 
 COPY --from=web-builder /app/node_modules ./node_modules
 COPY --from=web-builder /app/apps/api ./apps/api
