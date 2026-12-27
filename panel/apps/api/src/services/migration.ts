@@ -1,3 +1,6 @@
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import postgres from "postgres";
 import { sqlite, type InstanceRow, logAudit } from "../db/schema";
 import { encryptSecret } from "../lib/crypto";
@@ -95,45 +98,112 @@ export async function checkPgTargetHealth(
   }
 }
 
+const SKIPPED_PROVIDER_EXTENSIONS = new Set([
+  "pg_session_jwt",
+  "neon",
+  "neon_utils",
+  "neon_rmgr",
+]);
+
+const TOC_EXTENSION_REGEX =
+  /^\d+;\s+\d+\s+\d+\s+(?:EXTENSION\s+-\s+|COMMENT\s+-\s+EXTENSION\s+)"?([a-zA-Z0-9_]+)"?(?:\s|$)/;
+
 /**
- * Streams logical pg_dump directly into pg_restore on the target URL without staging to disk.
+ * Comments out provider-proprietary extensions (e.g. Neon's pg_session_jwt) from a
+ * `pg_restore --list` TOC so restores onto standard PostgreSQL succeed cleanly.
+ */
+export function filterPgRestoreToc(tocText: string): { filtered: string; skipped: string[] } {
+  const skipped = new Set<string>();
+  const lines = tocText.split(/\r?\n/).map((line) => {
+    const match = TOC_EXTENSION_REGEX.exec(line.trim());
+    if (match) {
+      const extName = match[1]!;
+      if (SKIPPED_PROVIDER_EXTENSIONS.has(extName.toLowerCase())) {
+        skipped.add(extName);
+        return `; ${line}`;
+      }
+    }
+    return line;
+  });
+  return {
+    filtered: lines.join("\n"),
+    skipped: Array.from(skipped),
+  };
+}
+
+/**
+ * Streams logical pg_dump to a temporary custom-format archive, filters out
+ * provider-proprietary extensions (e.g. Neon's pg_session_jwt) from its TOC,
+ * and restores onto the target URL.
  */
 export async function streamPgDumpToTarget(
   sourceUrl: string,
   targetUrl: string,
   restoreRole?: string
 ): Promise<void> {
-  const dumpProc = Bun.spawn(
-    ["pg_dump", "--format=custom", "--no-owner", "--no-acl", sourceUrl],
-    { stdout: "pipe", stderr: "pipe" }
-  );
-  const restoreArgs = [
-    "pg_restore",
-    "--clean",
-    "--if-exists",
-    "--no-owner",
-    "--no-acl",
-    ...(restoreRole ? [`--role=${restoreRole}`] : []),
-    "-d",
-    targetUrl,
-  ];
-  const restoreProc = Bun.spawn(restoreArgs, {
-    stdin: dumpProc.stdout,
-    stdout: "pipe",
-    stderr: "pipe",
-  });
+  const workDir = mkdtempSync(join(tmpdir(), "tusk-sync-"));
+  const dumpFile = join(workDir, "sync.dump");
+  const listFile = join(workDir, "sync.list");
 
-  const [dumpExit, restoreExit, dumpErr, restoreErr] = await Promise.all([
-    dumpProc.exited,
-    restoreProc.exited,
-    new Response(dumpProc.stderr).text(),
-    new Response(restoreProc.stderr).text(),
-  ]);
-  if (dumpExit !== 0) {
-    throw new Error(`pg_dump error: ${dumpErr}`);
-  }
-  if (restoreExit !== 0) {
-    throw new Error(`pg_restore error: ${restoreErr}`);
+  try {
+    const dumpProc = Bun.spawn(
+      ["pg_dump", "--format=custom", "--no-owner", "--no-acl", "--file", dumpFile, sourceUrl],
+      { stdout: "pipe", stderr: "pipe" }
+    );
+    const [dumpExit, dumpErr] = await Promise.all([
+      dumpProc.exited,
+      new Response(dumpProc.stderr).text(),
+    ]);
+    if (dumpExit !== 0) {
+      throw new Error(`pg_dump error: ${dumpErr}`);
+    }
+
+    const listProc = Bun.spawn(["pg_restore", "--list", dumpFile], {
+      stdout: "pipe",
+      stderr: "pipe",
+    });
+    const [listExit, listOut, listErr] = await Promise.all([
+      listProc.exited,
+      new Response(listProc.stdout).text(),
+      new Response(listProc.stderr).text(),
+    ]);
+    if (listExit !== 0) {
+      throw new Error(`pg_restore TOC error: ${listErr}`);
+    }
+
+    const { filtered, skipped } = filterPgRestoreToc(listOut);
+    if (skipped.length > 0) {
+      console.log(`[migration] Skipping provider-only extensions: ${skipped.join(", ")}`);
+    }
+    writeFileSync(listFile, filtered, "utf8");
+
+    const restoreArgs = [
+      "pg_restore",
+      "--clean",
+      "--if-exists",
+      "--no-owner",
+      "--no-acl",
+      "--use-list",
+      listFile,
+      ...(restoreRole ? [`--role=${restoreRole}`] : []),
+      "-d",
+      targetUrl,
+      dumpFile,
+    ];
+    const restoreProc = Bun.spawn(restoreArgs, {
+      stdout: "pipe",
+      stderr: "pipe",
+    });
+
+    const [restoreExit, restoreErr] = await Promise.all([
+      restoreProc.exited,
+      new Response(restoreProc.stderr).text(),
+    ]);
+    if (restoreExit !== 0) {
+      throw new Error(`pg_restore error: ${restoreErr}`);
+    }
+  } finally {
+    rmSync(workDir, { recursive: true, force: true });
   }
 }
 

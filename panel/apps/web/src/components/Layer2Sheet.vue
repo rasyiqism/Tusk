@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { onBeforeUnmount, ref, watch } from "vue";
 import { api } from "../lib/api";
+import AppIcon from "./AppIcon.vue";
 import { useToast } from "./useToast";
 import BottomSheet from "./BottomSheet.vue";
 
@@ -29,6 +30,7 @@ const emit = defineEmits<{
 
 const toast = useToast();
 const targetUrl = ref("");
+const showTargetUrl = ref(false);
 const label = ref("");
 const syncMode = ref<"after_backup" | "manual">("after_backup");
 const busy = ref(false);
@@ -49,12 +51,14 @@ watch(
     if (open && inst) {
       closeEs();
       targetUrl.value = "";
+      showTargetUrl.value = false;
       label.value = inst.layer2_label || "";
       syncMode.value = inst.layer2_sync_mode || "after_backup";
       logs.value = [];
       errorMsg.value = "";
       busy.value = false;
     } else if (!open) {
+      showTargetUrl.value = false;
       closeEs();
     }
   }
@@ -100,6 +104,7 @@ async function saveTarget() {
   if (res.data && "ok" in res.data && res.data.ok) {
     toast.success("Layer 2 target saved");
     targetUrl.value = "";
+    showTargetUrl.value = false;
     emit("updated");
   } else {
     errorMsg.value =
@@ -210,12 +215,34 @@ onBeforeUnmount(closeEs);
             Detach
           </button>
         </div>
-        <input
-          v-model="targetUrl"
-          type="password"
-          placeholder="postgres://user:pass@ep-xxx.aws.neon.tech/neondb?sslmode=require"
-          class="w-full rounded-lg border border-neutral-300 bg-white px-3 py-2 font-mono text-xs text-neutral-900 placeholder:text-neutral-500 focus:border-emerald-600 focus:outline-none"
-        />
+        <div
+          v-if="instance.has_layer2 && instance.layer2_target"
+          class="rounded-lg border border-neutral-200 bg-neutral-50 px-3 py-1.5 font-mono text-[11px] text-neutral-700 truncate"
+          :title="instance.layer2_target"
+        >
+          Saved: {{ instance.layer2_target }}
+        </div>
+        <div class="relative">
+          <input
+            v-model="targetUrl"
+            :type="showTargetUrl ? 'text' : 'password'"
+            autocomplete="new-password"
+            :placeholder="
+              instance.has_layer2
+                ? 'Saved (paste new URL to replace)'
+                : 'postgres://user:pass@ep-xxx.aws.neon.tech/neondb?sslmode=require'
+            "
+            class="w-full rounded-lg border border-neutral-300 bg-white py-2 pl-3 pr-9 font-mono text-xs text-neutral-900 placeholder:text-neutral-500 focus:border-emerald-600 focus:outline-none"
+          />
+          <button
+            type="button"
+            @click="showTargetUrl = !showTargetUrl"
+            :aria-label="showTargetUrl ? 'Hide URL' : 'Show URL'"
+            class="absolute inset-y-0 right-0 flex items-center px-2.5 text-neutral-500 transition hover:text-neutral-800"
+          >
+            <AppIcon :name="showTargetUrl ? 'eye-off' : 'eye'" size="xs" />
+          </button>
+        </div>
         <div class="grid grid-cols-2 gap-2.5">
           <input
             v-model="label"

@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { MIGRATIONS, runForwardMigrations, type InstanceRow } from "../db/schema";
 import { encryptSecret } from "../lib/crypto";
 import { detachLayer2Target, switchPrimaryTierJobAsync } from "./layer2";
+import { filterPgRestoreToc } from "./migration";
 import {
   buildInstanceConnectionStrings,
   getInstanceAdminUrl,
@@ -141,5 +142,33 @@ describe("Bidirectional Primary / Layer 2 architecture", () => {
     const localNoL2 = makeMockInstance({ primary_tier: "local", external_url_enc: null });
     expect(() => switchPrimaryTierJobAsync(localNoL2, { targetTier: "local" })).toThrow();
     expect(() => switchPrimaryTierJobAsync(localNoL2, { targetTier: "external" })).toThrow();
+  });
+
+  test("filterPgRestoreToc skips Neon-only extensions while preserving standard extensions and tables", () => {
+    const sampleToc = [
+      "; Archive created at 2026-12-27",
+      "2; 3079 16384 EXTENSION - pg_session_jwt ",
+      "4120; 0 0 COMMENT - EXTENSION pg_session_jwt ",
+      "3; 3079 16390 EXTENSION - neon ",
+      "4121; 0 0 COMMENT - EXTENSION neon ",
+      "4; 3079 16395 EXTENSION - pg_trgm ",
+      "4122; 0 0 COMMENT - EXTENSION pg_trgm ",
+      "215; 1259 16400 TABLE public pg_session_jwt_notes neondb_owner",
+      "216; 1259 16410 TABLE public users neondb_owner",
+    ].join("\n");
+
+    const { filtered, skipped } = filterPgRestoreToc(sampleToc);
+    expect(skipped).toEqual(["pg_session_jwt", "neon"]);
+
+    const lines = filtered.split("\n");
+    expect(lines[0]).toBe("; Archive created at 2026-12-27");
+    expect(lines[1]).toStartWith("; 2; 3079 16384 EXTENSION - pg_session_jwt");
+    expect(lines[2]).toStartWith("; 4120; 0 0 COMMENT - EXTENSION pg_session_jwt");
+    expect(lines[3]).toStartWith("; 3; 3079 16390 EXTENSION - neon");
+    expect(lines[4]).toStartWith("; 4121; 0 0 COMMENT - EXTENSION neon");
+    expect(lines[5]).toBe("4; 3079 16395 EXTENSION - pg_trgm ");
+    expect(lines[6]).toBe("4122; 0 0 COMMENT - EXTENSION pg_trgm ");
+    expect(lines[7]).toBe("215; 1259 16400 TABLE public pg_session_jwt_notes neondb_owner");
+    expect(lines[8]).toBe("216; 1259 16410 TABLE public users neondb_owner");
   });
 });
