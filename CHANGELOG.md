@@ -6,6 +6,18 @@ All notable changes to **Tusk** are documented in this file.
 
 ---
 
+## [v2.7.1] - 2026-12-27
+
+### Changed
+* **PostgreSQL 18 Client Tools:** Upgraded `panel/Dockerfile` from `postgresql17-client` to `postgresql18-client` so `pg_dump` / `pg_restore` support syncing and backing up PostgreSQL 18 primaries (e.g. Neon PG 18.7) into local PostgreSQL 17.
+* **README:** Added Product Hunt badge to `README.md`.
+
+### Fixed
+* **Layer 2 Sync Provider Extensions Filter:** Added `filterPgRestoreToc()` in `panel/apps/api/src/services/migration.ts` to skip provider-only extensions (`pg_session_jwt`, `neon`, `neon_utils`, `neon_rmgr`) and their comments via `pg_restore --list` + `--use-list`, preventing restore failures on standard PostgreSQL 17 (with unit test coverage in `layer2.test.ts`).
+* **Layer 2 Target URL UX:** Updated `Layer2Sheet.vue` to display a masked `Saved:` host preview after saving/refreshing, switch the input placeholder to `Saved (paste new URL to replace)`, disable browser autofill via `autocomplete="new-password"`, and add a show/hide eye toggle button (`eye` / `eye-off`).
+
+---
+
 ## [v2.7.0] - 2026-12-24
 
 ### Added
